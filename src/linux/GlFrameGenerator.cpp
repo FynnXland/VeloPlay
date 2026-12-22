@@ -85,13 +85,68 @@ void main() {
 }
 )";
 
+// The neighbours have a say. Each block above chose for itself, and where
+// several shifts fit equally well (the ribs of a container, the windows of a
+// house, a bare wall) blocks side by side chose differently, which showed as
+// blotches and torn edges. So every place tries the shifts of the eight
+// places around it and standing still as well, and what counts is how well
+// one fits plus how far it is from what the neighbours have. A difference
+// of more than eight pixels costs no more than one of eight: at the edge of
+// something that moves on its own the shift has to jump.
+const char kAgreeShader[] = VELOPLAY_GLSL_HEAD VELOPLAY_GLSL_FLOW R"(
+uniform sampler2D lumaA;
+uniform sampler2D lumaB;
+uniform sampler2D found;
+
+float cost(vec2 centre, vec2 shift) {
+    vec2 back = -phase * shift / scale;
+    vec2 forward = (1.0 - phase) * shift / scale;
+    float sum = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            vec2 at = centre + (vec2(float(i), float(j)) - 1.5) * 2.0;
+            vec3 a = textureLod(lumaA, (at + back) / lumaSize, mip).rgb;
+            vec3 b = textureLod(lumaB, (at + forward) / lumaSize, mip).rgb;
+            sum += dot(abs(a - b), vec3(1.0)); // brightness and both colour differences
+        }
+    }
+    return sum / 16.0;
+}
+
+void main() {
+    vec2 centre = uv * lumaSize;
+    vec2 around[10];
+    for (int k = 0; k < 9; ++k) {
+        around[k] = pointAt(found, uv + vec2(float(k % 3 - 1), float(k / 3 - 1)) / cells).xy;
+    }
+    around[9] = vec2(0.0); // standing still
+    vec2 best = vec2(0.0);
+    float bestCost = 1000.0;
+    for (int tried = 0; tried < 10; ++tried) {
+        vec2 shift = around[tried];
+        float apart = 0.0;
+        for (int other = 0; other < 9; ++other) {
+            if (other != 4) apart += min(length(shift - around[other]), 8.0);
+        }
+        float c = cost(centre, shift) + 0.002 * apart / 8.0;
+        if (c < bestCost) {
+            bestCost = c;
+            best = shift;
+        }
+    }
+    result = vec4(best, bestCost, 1.0);
+}
+)";
+
 // Is this a cut? What tells is the fine structure, the brightness of a place
 // minus that of its surroundings. Across real motion the structure found
 // along the shift is the same in both pictures; across a flash or a fade it
 // is the same at the same place; across a cut it is neither. Two passes
 // boil that down to one number: the first looks at eight by eight parts of
-// the picture, sixty-four samples each; the second counts the parts where
-// the smaller difference is as large as the structure itself.
+// the picture, sixty-four samples each; the second takes the share of the parts
+// where the smaller difference is as large as the structure itself. Only parts
+// with structure have a say, so a dark scene is judged as a bright one is, and
+// the grain of a bare wall is no cut.
 const char kReduceShader[] = VELOPLAY_GLSL_HEAD VELOPLAY_GLSL_FLOW R"(
 uniform sampler2D source;
 uniform sampler2D lumaA;
@@ -105,14 +160,17 @@ void main() {
     if (hasPrediction > 0.5) {
         // Second pass: the share of parts that do not fit.
         float misfits = 0.0;
+        float heard = 0.0;
         for (int y = 0; y < 8; ++y) {
             for (int x = 0; x < 8; ++x) {
                 vec4 part = pointAt(source, (vec2(float(x), float(y)) + 0.5) / 8.0);
                 float differs = min(part.r, part.g);
-                misfits += smoothstep(0.5, 0.8, differs / (part.b + 0.0001)) * smoothstep(0.008, 0.016, differs);
+                float says = smoothstep(0.008, 0.016, part.b);
+                misfits += says * smoothstep(0.5, 0.8, differs / (part.b + 0.0001));
+                heard += says;
             }
         }
-        result = vec4(misfits / 64.0, 0.0, 0.0, 1.0);
+        result = vec4(misfits / max(heard, 12.0), 0.0, 0.0, 1.0);
         return;
     }
     float alongShift = 0.0;
@@ -247,8 +305,9 @@ float held(vec2 at) {
 }
 
 void main() {
-    // A cut: in about half of the picture or more, nothing fits. The nearer real picture, as it is.
-    if (pointAt(misfit, vec2(0.5)).r > 0.45) {
+    // A cut: nearly nowhere anything fits. The nearer real picture, as it is. Measured on games: cuts
+    // come to 0.80 and more, fast driving and quick turns of the camera to 0.71 at most.
+    if (pointAt(misfit, vec2(0.5)).r > 0.76) {
         result = vec4(phase < 0.5 ? pointAt(frameA, uv).rgb : pointAt(frameB, uv).rgb, 1.0);
         return;
     }
@@ -289,7 +348,7 @@ constexpr int kUnits = 6;
 GlFrameGenerator::~GlFrameGenerator() {
     if (!created_) return;
     releaseSized();
-    for (Program* program : {&search_, &flow_, &reduce_, &replacedProgram_, &still_, &synthesis_}) {
+    for (Program* program : {&search_, &flow_, &agree_, &reduce_, &replacedProgram_, &still_, &synthesis_}) {
         if (program->id) gl_.DeleteProgram(program->id);
     }
     if (zero_) gl_.DeleteTextures(1, &zero_);
@@ -300,7 +359,7 @@ void GlFrameGenerator::abandon() {
     created_ = false;
     vertexArray_ = 0;
     zero_ = 0;
-    for (Program* program : {&search_, &flow_, &reduce_, &replacedProgram_, &still_, &synthesis_}) *program = Program{};
+    for (Program* program : {&search_, &flow_, &agree_, &reduce_, &replacedProgram_, &still_, &synthesis_}) *program = Program{};
     for (GlTarget& target : luma_) target = GlTarget{};
     levels_.clear();
     refined_ = Level{};
@@ -336,6 +395,7 @@ bool GlFrameGenerator::create(std::string& error) {
     zero_ = makeZeroTexture(gl_);
     if (!makeProgram(search_, "search", kSearchShader, {"picture"}, error) ||
         !makeProgram(flow_, "flow", kFlowShader, {"lumaA", "lumaB", "coarse"}, error) ||
+        !makeProgram(agree_, "agree", kAgreeShader, {"lumaA", "lumaB", "found"}, error) ||
         !makeProgram(synthesis_, "synthesis", kSynthesisShader,
                      {"frameA", "frameB", "flow", "misfit", "standing", "replaced"}, error)) {
         return false;
@@ -374,11 +434,21 @@ bool GlFrameGenerator::makeVectors(GlTarget& target, int width, int height) {
     return ensureTarget(gl_, target, width, height, GL_RGBA16F);
 }
 
+bool GlFrameGenerator::makeVectors(Level& level) {
+    const int width = std::max(1, (level.lumaWidth + 3) / 4);
+    const int height = std::max(1, (level.lumaHeight + 3) / 4);
+    return makeVectors(level.flow, width, height) && makeVectors(level.agreed, width, height);
+}
+
 void GlFrameGenerator::releaseSized() {
     for (GlTarget& target : luma_) releaseTarget(gl_, target);
-    for (Level& level : levels_) releaseTarget(gl_, level.flow);
+    for (Level& level : levels_) {
+        releaseTarget(gl_, level.flow);
+        releaseTarget(gl_, level.agreed);
+    }
     levels_.clear();
     releaseTarget(gl_, refined_.flow);
+    releaseTarget(gl_, refined_.agreed);
     releaseTarget(gl_, misfitCoarse_);
     releaseTarget(gl_, misfit_);
     releaseTarget(gl_, replaced_);
@@ -406,14 +476,14 @@ bool GlFrameGenerator::ensureSize(int width, int height) {
         Level& level = levels_[static_cast<std::size_t>(index)];
         level.lumaWidth = std::max(1, lumaWidth >> index);
         level.lumaHeight = std::max(1, lumaHeight >> index);
-        if (!makeVectors(level.flow, std::max(1, (level.lumaWidth + 3) / 4), std::max(1, (level.lumaHeight + 3) / 4))) {
+        if (!makeVectors(level)) {
             releaseSized();
             return false;
         }
     }
     refined_.lumaWidth = lumaWidth;
     refined_.lumaHeight = lumaHeight;
-    if (!makeVectors(refined_.flow, std::max(1, (lumaWidth + 3) / 4), std::max(1, (lumaHeight + 3) / 4))) {
+    if (!makeVectors(refined_)) {
         releaseSized();
         return false;
     }
@@ -466,6 +536,15 @@ bool GlFrameGenerator::generate(int slotFrom, GLuint from, int slotTo, GLuint to
     return finish(slotFrom, from, slotTo, to, flow, phase, target);
 }
 
+GLuint GlFrameGenerator::agree(const Level& level, int slotFrom, int slotTo, Constants constants) {
+    constants.cells[0] = static_cast<float>(level.flow.width);
+    constants.cells[1] = static_cast<float>(level.flow.height);
+    apply(agree_, constants);
+    pass(agree_, level.agreed.framebuffer, level.agreed.width, level.agreed.height,
+         {luma_[slotFrom].texture, luma_[slotTo].texture, level.flow.texture});
+    return level.agreed.texture;
+}
+
 GLuint GlFrameGenerator::builtInFlow(int slotFrom, int slotTo, float phase) {
     Constants constants;
     constants.phase = phase;
@@ -486,7 +565,7 @@ GLuint GlFrameGenerator::builtInFlow(int slotFrom, int slotTo, float phase) {
         apply(flow_, constants);
         pass(flow_, level.flow.framebuffer, level.flow.width, level.flow.height,
              {luma_[slotFrom].texture, luma_[slotTo].texture, previous});
-        previous = level.flow.texture;
+        previous = agree(level, slotFrom, slotTo, constants);
     }
     // Once more on the finest level with half steps, which is one picture pixel.
     constants.stepSize = constants.scale * 0.5f;
@@ -495,7 +574,7 @@ GLuint GlFrameGenerator::builtInFlow(int slotFrom, int slotTo, float phase) {
     apply(flow_, constants);
     pass(flow_, refined_.flow.framebuffer, refined_.flow.width, refined_.flow.height,
          {luma_[slotFrom].texture, luma_[slotTo].texture, previous});
-    return refined_.flow.texture;
+    return agree(refined_, slotFrom, slotTo, constants);
 }
 
 bool GlFrameGenerator::finish(int slotFrom, GLuint from, int slotTo, GLuint to, GLuint flow, float phase, GLuint target) {

@@ -1449,6 +1449,69 @@ TEST(GlFrameGeneration, MovesColourThatBrightnessDoesNotShow) {
     surface.destroy(gl);
 }
 
+namespace {
+
+/// What driving looks like to the search: bands at many speeds, and at their borders things come into view.
+/// Many parts fit badly, and still it is no cut: the speeds are chosen so that the share of misfits is
+/// well above the old limit and well below the new one.
+struct DrivingFrame {
+    PatternFrame picture;
+
+    DrivingFrame(int width, int height, double time) : picture(width, height, 0, 0) {
+        for (int y = 0; y < height; ++y) {
+            const int band = y / kBand;
+            const double shift = time * speedOf(band);
+            for (int x = 0; x < width; ++x) {
+                const double px = x + 0.5 - shift + 1000.0 + band * 500.0;
+                const double value = 0.15 + 0.7 * (0.6 * noise(px, y + 1000.5, 24.0, 1) + 0.4 * noise(px, y + 1000.5, 7.0, 2));
+                picture.luma[static_cast<std::size_t>(y * width + x)] = static_cast<std::uint8_t>(std::lround(16.0 + 219.0 * value));
+            }
+        }
+    }
+    static constexpr int kBand = 24;
+    static double speedOf(int band) { return band % 2 == 0 ? 6.0 + 2.0 * band : -4.0 - 2.0 * band; }
+};
+
+} // namespace
+
+TEST(GlFrameGeneration, DoesNotTakeFastDrivingForACut) {
+    VELOPLAY_NEED_GL();
+    constexpr int kWidth = 640;
+    constexpr int kHeight = 360;
+    Surface surface;
+    ASSERT_TRUE(surface.create(gl, kWidth, kHeight));
+    VELOPLAY_MAKE_RENDERER(renderer);
+    DrivingFrame first(kWidth, kHeight, 0.0);
+    DrivingFrame second(kWidth, kHeight, 1.0);
+    const auto show = [&](const media::VideoFrame& frame) {
+        renderer.clear();
+        EXPECT_TRUE(renderer.submit(frame));
+        surface.begin(gl);
+        renderer.draw(kWidth, kHeight);
+        return surface.read(gl);
+    };
+    const std::vector<int> a = show(first.picture.frame);
+    const std::vector<int> b = show(second.picture.frame);
+    renderer.clear();
+    ASSERT_TRUE(renderer.submit(first.picture.frame));
+    const std::uint64_t firstId = renderer.newestId();
+    ASSERT_TRUE(renderer.submit(second.picture.frame));
+    linuxos::GlVideoRenderer::Output output;
+    output.choice = between(firstId, renderer.newestId(), 1, 2);
+    surface.begin(gl);
+    renderer.draw(kWidth, kHeight, output);
+    EXPECT_TRUE(renderer.lastDrawWasGenerated());
+    const std::vector<int> computed = surface.read(gl);
+    // Taken for a cut, the computed picture would be one of the two real ones once more: a stutter in the middle of a turn.
+    const double fromFirst = meanDifference(computed, a, kWidth, kHeight, 0);
+    const double fromSecond = meanDifference(computed, b, kWidth, kHeight, 0);
+    std::printf("fast driving: the computed picture is %.1f grey levels from the first and %.1f from the second\n", fromFirst,
+                fromSecond);
+    EXPECT_GT(fromFirst, 5.0);
+    EXPECT_GT(fromSecond, 5.0);
+    surface.destroy(gl);
+}
+
 TEST(GlFrameGeneration, ShowsARealPictureAcrossACut) {
     VELOPLAY_NEED_GL();
     constexpr int kWidth = 256;

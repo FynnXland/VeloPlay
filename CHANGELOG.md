@@ -3,6 +3,28 @@
 What changed in each published version. The release workflow copies the section of a version into
 its release page, which is what the update dialog in VeloPlay links to. English first, German below.
 
+## 1.19.1
+
+- **In-between pictures in fast scenes.** While driving fast or turning the camera quickly, VeloPlay often
+  took the motion for a cut and showed the last picture once more instead of computing one. On a
+  recorded drive at 30 fps that happened to about every sixth picture. It now tells the two apart, in
+  dark scenes as well.
+- **Fewer blotches and torn edges.** Parts of the picture side by side now agree on how they move. That
+  helps where a pattern repeats, such as corrugated metal or rows of windows, and at edges. Thin things
+  right in front of a fast camera, such as a lamp post, can still tear.
+- Computing a picture takes about a quarter more time than before.
+
+**Deutsch**
+
+- **Zwischenbilder in schnellen Szenen.** Bei schneller Fahrt oder einem schnellen Schwenk hielt VeloPlay
+  die Bewegung oft für einen Szenenwechsel und zeigte das letzte Bild noch einmal, statt eines zu
+  berechnen. Bei einer aufgenommenen Fahrt mit 30 Bildern pro Sekunde traf das etwa jedes sechste Bild.
+  Jetzt unterscheidet es beides, auch in dunklen Szenen.
+- **Weniger Flecken und zerrissene Kanten.** Benachbarte Bildteile stimmen sich jetzt ab, wohin sie sich
+  bewegen. Das hilft, wo sich ein Muster wiederholt, etwa bei Wellblech oder Fensterreihen, und an
+  Kanten. Dünne Dinge direkt vor einer schnellen Kamera, etwa ein Laternenmast, können weiter zerreißen.
+- Ein Zwischenbild zu berechnen dauert etwa ein Viertel länger als vorher.
+
 ## 1.19.0
 
 - **Dropped data costs less picture.** When a piece of a picture is lost on the way, the rest used to

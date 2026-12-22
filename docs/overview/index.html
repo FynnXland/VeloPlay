@@ -1,4 +1,5 @@
 <title>VeloPlay Funktionsübersicht</title>
+<meta name="claude:search" content="Deutsche Funktionsübersicht zu VeloPlay, einem Remote-Play-Programm für die PS5 unter Windows und Linux. Sie zeigt mit Bildern jeden Bildschirm, was im Hintergrund passiert, was geprüft ist, den Fahrplan und eine Liste mit den nächsten Tests. Dunkle, lange Seite mit aufklappbaren Technik-Abschnitten, auch als Handbuch oder Projektseite zu gebrauchen.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -171,8 +172,8 @@ footer { color: var(--faint); font-size: 0.88rem; display: flex; flex-direction:
   <h1>Was VeloPlay kann und wie es das macht</h1>
   <p class="lead">VeloPlay holt das Bild deiner PS5 auf den PC, unter Windows und seit 1.17.0 auch unter Linux. Diese Seite zeigt jede Funktion zweimal: so, wie du sie im Programm siehst, und so, wie sie im Hintergrund arbeitet.</p>
   <div class="facts">
-    <span class="pill">Version 1.19.0</span>
-    <span class="pill">Stand 26.11.2026</span>
+    <span class="pill">Version 1.19.1</span>
+    <span class="pill">Stand 22.12.2026</span>
     <span class="pill ok">Verbinden, Bild, Ton, Controller mit Triggern und Haptik</span>
     <span class="pill ok">Zwischenbilder: etwa 60 Bilder am Bildschirm, an einer RTX 4070 bestätigt</span>
     <span class="pill soon">Linux: neu, an einem Laptop ausprobiert</span>
@@ -195,11 +196,12 @@ footer { color: var(--faint); font-size: 0.88rem; display: flex; flex-direction:
 
 <section id="naechstes">
   <h2>Dein nächster Test</h2>
-  <p class="muted">Was du beim nächsten Mal machst, der Reihe nach. Wird nach jeder Version und jeder Rückmeldung nachgeführt. Stand: 22.12.2026, Version 1.19.0.</p>
+  <p class="muted">Was du beim nächsten Mal machst, der Reihe nach. Wird nach jeder Version und jeder Rückmeldung nachgeführt. Stand: 22.12.2026, Version 1.19.1.</p>
   <div class="panel">
-    <h3><span class="dot soon"></span>Neu in 1.19.0: Aussetzer, Ton, Menü mit dem Controller</h3>
+    <h3><span class="dot soon"></span>Neu in 1.19.0 und 1.19.1: Aussetzer, Ton, Menü mit dem Controller, Zwischenbilder</h3>
     <ol>
-      <li><strong>Update holen:</strong> VeloPlay bietet 1.19.0 an.</li>
+      <li><strong>Update holen:</strong> VeloPlay bietet 1.19.1 an, darin steckt auch alles aus 1.19.0.</li>
+      <li><strong>Schnell fahren und schnell umsehen:</strong> in einem Spiel mit 30 Bildern, Zwischenbilder auf „Auto“. Läuft es dabei gleichmäßiger als vorher? Siehst du noch Flecken oder zerrissene Kanten, und wo? Bleibt „Bildschirm“ in der Anzeige bei etwa 60?</li>
       <li><strong>Menü mit dem Controller:</strong> Im Spiel das Touchpad gedrückt halten und Options drücken. Geht das Menü auf, ohne dass sich das Menü des Spiels öffnet? Mit Steuerkreuz und Kreuz bedienen, Kreis geht zurück. Läuft oder schießt deine Figur dabei wirklich nicht? Den Druck aufs Touchpad selbst bekommt das Spiel noch mit: Stört das in deinem Spiel?</li>
       <li><strong>Einstellungen mit dem Controller:</strong> Im Menü auf „Einstellungen“, dann mit dem Steuerkreuz nach unten. Kommst du der Reihe nach durch die Liste?</li>
       <li><strong>Eine normale, längere Runde spielen:</strong> Ruckelt oder verschmiert das Bild bei einem WLAN-Aussetzer seltener oder kürzer als sonst? Hörst du noch Lücken oder ein Knacken im Ton?</li>
@@ -487,6 +489,8 @@ footer { color: var(--faint); font-size: 0.88rem; display: flex; flex-direction:
         <ul>
           <li><strong>Drei Stufen:</strong> Jedes Bild wird einmal von YUV nach RGB umgerechnet, die zwei neuesten bleiben auf der Karte. Daraus entsteht bei Bedarf das Bild dazwischen. Zum Schluss wird auf Fenstergröße skaliert und geschärft.</li>
           <li><strong>Verfahren „VeloPlay Flow“:</strong> Beide Bilder werden auf halbe Größe verkleinert und in Helligkeit und zwei Farbwerte zerlegt, mit immer kleineren Kopien darunter. Von der kleinsten Kopie zur größten sucht jeder Block die Verschiebung, bei der beide Bilder am besten zusammenpassen, ausgehend vom Ergebnis der Stufe darüber. Gesucht wird um den Zeitpunkt dazwischen herum, deshalb entstehen im neuen Bild keine Löcher.</li>
+          <li><strong>Nachbarn stimmen sich ab (seit 1.19.1):</strong> Nach jeder Stufe probiert jeder Block auch die Verschiebungen seiner acht Nachbarn. Es gewinnt, was gut passt und nicht ohne Grund von den Nachbarn abweicht. An 40 Stellen aus zwei Spielaufnahmen, bei denen das echte Bild dazwischen bekannt ist, sank zusammen mit der neuen Schnitt-Erkennung der Anteil deutlich falscher Bildpunkte von 11 auf 5 % (Autofahrt) und von 12 auf 9 % (Schießspiel).</li>
+          <li><strong>Szenenwechsel erkennen:</strong> Passt fast nirgends etwas zusammen, ist es ein Schnitt, und es erscheint das nähere echte Bild. Bis 1.19.0 lag die Grenze zu niedrig: Bei einer aufgenommenen Fahrt galt etwa jedes sechste Bildpaar als Schnitt. Seit 1.19.1 zählen nur Teile mit Struktur, und die Grenze liegt zwischen dem, was an Aufnahmen für Bewegung (höchstens 0,71) und für Schnitte (mindestens 0,80) gemessen wurde.</li>
           <li><strong>Zusammensetzen:</strong> Jeder Bildpunkt wird entlang dieser Verschiebung aus beiden Bildern geholt und gemischt. Wo die beiden nicht zusammenpassen (etwas kommt ins Bild oder die Suche lag falsch), wird stattdessen schlicht überblendet.</li>
           <li><strong>Für jede Karte:</strong> „VeloPlay Flow“ braucht nur Pixel-Shader, kein Compute, nichts von einem Hersteller.</li>
           <li><strong>Unter Linux (seit 1.17.0):</strong> „VeloPlay Flow“, das Glätten der Farbstufen, die Bildstile, Lanczos und das Schärfen sind nach OpenGL 3.3 übertragen und laufen dort gegen dieselben Testszenen wie unter Windows. NVIDIA Optical Flow, AMD FRC und RTX Video gibt es nur unter Windows. Auf Grafik im Prozessor kosten die Zwischenbilder mehr Zeit; wie gut sie auf einem Laptop laufen, ist noch nicht gemessen.</li>
@@ -1236,7 +1240,7 @@ footer { color: var(--faint); font-size: 0.88rem; display: flex; flex-direction:
   <div class="scroll"><table>
     <thead><tr><th>Bereich</th><th>Wie geprüft</th><th>Stand</th></tr></thead>
     <tbody>
-      <tr><td>Logik von Protokoll, Messung, Updater, Einstellungen, Eingabe</td><td>391 automatische Tests für den Kern unter Linux, 464 zusammen mit den Teilen der Linux-Fassung. Unter Windows waren es mit 1.16.0 379, davon sieben nur auf einer echten Grafikkarte; die Zahl für 1.17.0 ist hier noch nicht nachgetragen.</td><td class="state ok">bestanden</td></tr>
+      <tr><td>Logik von Protokoll, Messung, Updater, Einstellungen, Eingabe</td><td>391 automatische Tests für den Kern unter Linux, 465 zusammen mit den Teilen der Linux-Fassung. Unter Windows waren es mit 1.16.0 379, davon sieben nur auf einer echten Grafikkarte; die Zahl für 1.17.0 ist hier noch nicht nachgetragen.</td><td class="state ok">bestanden</td></tr>
       <tr><td>Kopplungsanfrage</td><td>Byte für Byte gegen chiaki-ng verglichen</td><td class="state ok">identisch</td></tr>
       <tr><td>Suche, Aufwecken, Kopplung, Messung von Anfang bis Ende</td><td>Gegen eine nachgebaute PS5 auf demselben Rechner</td><td class="state ok">bestanden</td></tr>
       <tr><td>Ablauf einer Verbindung im Programm</td><td>Mit einer nachgestellten Sitzung: erst aufwecken, wiederholen, neu verbinden, aufgeben, Anmelde-Code, Ruhemodus, Abbruch</td><td class="state ok">bestanden</td></tr>
@@ -1281,6 +1285,7 @@ footer { color: var(--faint); font-size: 0.88rem; display: flex; flex-direction:
       <tr><td>Haptik am echten Controller</td><td>Rückmeldung vom 22.11.2026: Das feine Rütteln ist im Controller zu spüren.</td><td class="state ok">funktioniert</td></tr>
       <tr><td>Andere Grafikkarten und Controller</td><td>Unter Windows bisher nur mit einer RTX 4070 und einem DualSense am Kabel ausprobiert. Seit dem 25.11.2026 dazu unter Linux ein Laptop mit Intel-Grafik im Prozessor und einem DualSense über Bluetooth: Bild und Ton liefen, Trigger und Haptik sind dort ungeprüft. Karten von AMD, andere Controller: niemand.</td><td class="state no">weitgehend offen</td></tr>
       <tr><td>Updater gegen eine echte Veröffentlichung</td><td>Seit dem 21.11.2026 mehrfach benutzt: Das Programm hat sich über den eingebauten Updater von 0.10.0 bis 0.13.0 gebracht. Eine neue Version erscheint dort 10 bis 30 Minuten nach der Veröffentlichung. Unter Linux am 26.11.2026 ohne Fenster geprüft: von einer Testfassung auf die veröffentlichte 1.17.0, mit Prüfsumme, Dateitausch und Start danach. Der Knopf im Fenster am Laptop steht aus.</td><td class="state ok">funktioniert unter Windows, unter Linux ohne Fenster geprüft</td></tr>
+      <tr><td>Zwischenbilder bei schneller Bewegung (1.19.1)</td><td>Gemessen auf dem Software-Renderer an zwei Spielaufnahmen, bei denen das echte Bild dazwischen zum Vergleich da ist. Ein neuer Test lässt Streifen verschieden schnell durchs Bild laufen und verlangt, dass wirklich ein Bild berechnet wird; mit der alten Fassung scheitert er. Im Spiel hat es noch niemand gesehen.</td><td class="state soon">im Spiel offen</td></tr>
       <tr><td>Verlorene Daten, Ton nach einer Lücke, Menü mit dem Controller (1.19.0)</td><td>Mit künstlich verlorenen Paketen gemessen: Ein Bild, dem eins fehlt, ist nach gut 4 statt 16 ms fertig. Eine Tonlücke von 10 ms ist nach 40 statt 80 ms vorbei und beginnt und endet ohne Sprung. Das Menü ist mit nachgestellten Tastendrücken durchgespielt, auch dass das Spiel dabei nichts bekommt. An der echten PS5 ist nichts davon ausprobiert.</td><td class="state soon">im Spiel offen</td></tr>
       <tr><td>Reserve gegen Einbrüche, Ton im Takt, Bildstile (1.10.0)</td><td>Die Reserve ist an einem nachgestellten Abend geprüft (Bilder pünktlich und mit 7 ms Verspätung bei jedem zehnten): keine bis vier Aussetzer statt bis zu 117 von 600. Der Ton findet in einem Test nach einem Stoß von 200 ms zurück zu seiner Reserve und folgt einer geänderten Reserve ohne Lücke. Die Bildstile sind auf dem Software-Renderer von Windows geprüft (aus lässt das Bild unverändert, Schwarz und Weiß bleiben). Im echten Spiel ist nichts davon gesehen.</td><td class="state soon">im Spiel offen</td></tr>
       <tr><td>Taskleiste, Fensterleiste und Discord in 1.9.0</td><td>Fotografiert ist die Taskleiste über der Übersicht im Vollbild: Sie liegt über dem unveränderten Fenster und ist danach wieder weg. Im laufenden Stream ist das nicht fotografiert, ebenso wenig die Leiste, die oben über das Bild gleitet (die gibt es nur als Vorschaubild). Dass Discord „Spielt“ mit dem Namen des Spiels zeigt, steht so in Discords Dokumentation; an einem echten Discord ist es nicht ausprobiert. Lehnt Discord die Anzeige ab, steht „Discord refused the activity“ im Protokoll.</td><td class="state soon">im Spiel offen</td></tr>

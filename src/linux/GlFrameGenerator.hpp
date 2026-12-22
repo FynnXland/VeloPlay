@@ -64,6 +64,7 @@ private:
         int lumaWidth = 0; // size of the brightness copy on this level
         int lumaHeight = 0;
         GlTarget flow;     // one shift per block of four by four of its pixels
+        GlTarget agreed;   // the same after the neighbours had a say
     };
     /// The values every shader of the method reads; one set for all of them, as the one constant buffer
     /// on Windows.
@@ -89,6 +90,8 @@ private:
     void apply(const Program& program, const Constants& constants);
     bool ensureSize(int width, int height);
     bool makeVectors(GlTarget& target, int width, int height);
+    bool makeVectors(Level& level);
+    GLuint agree(const Level& level, int slotFrom, int slotTo, Constants constants);
     GLuint builtInFlow(int slotFrom, int slotTo, float phase);
     bool finish(int slotFrom, GLuint from, int slotTo, GLuint to, GLuint flow, float phase, GLuint target);
     void pass(const Program& program, GLuint framebuffer, int width, int height, std::initializer_list<GLuint> textures);
@@ -100,6 +103,7 @@ private:
     GLuint zero_ = 0;
     Program search_;
     Program flow_;
+    Program agree_;
     Program reduce_;
     Program replacedProgram_;
     Program still_;

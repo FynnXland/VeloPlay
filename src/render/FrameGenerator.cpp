@@ -118,6 +118,61 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 }
 )";
 
+// The neighbours have a say. Each block above chose for itself, and where
+// several shifts fit equally well (the ribs of a container, the windows of a
+// house, a bare wall) blocks side by side chose differently, which showed as
+// blotches and torn edges. So every place tries the shifts of the eight
+// places around it and standing still as well, and what counts is how well
+// one fits plus how far it is from what the neighbours have. A difference
+// of more than eight pixels costs no more than one of eight: at the edge of
+// something that moves on its own the shift has to jump.
+const char kAgreeShader[] = VELOPLAY_FLOW_CONSTANTS R"(
+Texture2D lumaA : register(t0);
+Texture2D lumaB : register(t1);
+Texture2D found : register(t2);
+SamplerState linearSampler : register(s0);
+SamplerState pointSampler : register(s1);
+
+float cost(float2 centre, float2 shift) {
+    float2 back = -phase * shift / scale;
+    float2 forward = (1.0 - phase) * shift / scale;
+    float sum = 0.0;
+    [loop] for (int j = 0; j < 4; ++j) {
+        [loop] for (int i = 0; i < 4; ++i) {
+            float2 at = centre + (float2(i, j) - 1.5) * 2.0;
+            float3 a = lumaA.SampleLevel(linearSampler, (at + back) / lumaSize, mip).rgb;
+            float3 b = lumaB.SampleLevel(linearSampler, (at + forward) / lumaSize, mip).rgb;
+            sum += dot(abs(a - b), float3(1.0, 1.0, 1.0)); // brightness and both colour differences
+        }
+    }
+    return sum / 16.0;
+}
+
+float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+    float2 centre = uv * lumaSize;
+    float2 around[10];
+    [loop] for (int k = 0; k < 9; ++k) {
+        around[k] = found.SampleLevel(pointSampler, uv + float2(k % 3 - 1, k / 3 - 1) / cells, 0).xy;
+    }
+    around[9] = float2(0.0, 0.0); // standing still
+    float2 best = float2(0.0, 0.0);
+    float bestCost = 1000.0;
+    [loop] for (int tried = 0; tried < 10; ++tried) {
+        float2 shift = around[tried];
+        float apart = 0.0;
+        [loop] for (int other = 0; other < 9; ++other) {
+            if (other != 4) apart += min(length(shift - around[other]), 8.0);
+        }
+        float c = cost(centre, shift) + 0.002 * apart / 8.0;
+        if (c < bestCost) {
+            bestCost = c;
+            best = shift;
+        }
+    }
+    return float4(best, bestCost, 1.0);
+}
+)";
+
 // The card's motion search says where each part of the earlier picture is
 // in the later one. The new picture needs it the other way round: for a
 // place in the new picture, which part arrives there? Looked up in three
@@ -213,8 +268,11 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 // Two passes boil that down to one number. The first looks at eight by
 // eight parts of the picture, sixty-four samples each, and notes how much
 // the structure differs along the shift, how much without any shift, and
-// how much structure there is at all. The second counts the parts where
-// the smaller difference is as large as the structure itself.
+// how much structure there is at all. The second takes the share of the
+// parts where the smaller difference is as large as the structure itself.
+// Only parts with structure have a say, so the grain of a bare wall is no
+// cut, and a dark scene is judged as a
+// bright one is.
 const char kReduceShader[] = VELOPLAY_FLOW_CONSTANTS R"(
 Texture2D source : register(t0);
 Texture2D lumaA : register(t1);
@@ -230,14 +288,17 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     if (hasPrediction > 0.5) {
         // Second pass: the share of parts that do not fit.
         float misfits = 0.0;
+        float heard = 0.0;
         [loop] for (int y = 0; y < 8; ++y) {
             [loop] for (int x = 0; x < 8; ++x) {
                 float4 part = source.SampleLevel(pointSampler, (float2(x, y) + 0.5) / 8.0, 0);
                 float differs = min(part.r, part.g);
-                misfits += smoothstep(0.5, 0.8, differs / (part.b + 0.0001)) * smoothstep(0.008, 0.016, differs);
+                float says = smoothstep(0.008, 0.016, part.b);
+                misfits += says * smoothstep(0.5, 0.8, differs / (part.b + 0.0001));
+                heard += says;
             }
         }
-        return float4(misfits / 64.0, 0.0, 0.0, 1.0);
+        return float4(misfits / max(heard, 12.0), 0.0, 0.0, 1.0);
     }
     float alongShift = 0.0;
     float inPlace = 0.0;
@@ -393,8 +454,9 @@ float held(float2 at) {
 }
 
 float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
-    // A cut: in about half of the picture or more, nothing fits. The nearer real picture, as it is.
-    if (misfit.SampleLevel(pointSampler, float2(0.5, 0.5), 0).r > 0.45) {
+    // A cut: nearly nowhere anything fits. The nearer real picture, as it is. Measured on games: cuts
+    // come to 0.80 and more, fast driving and quick turns of the camera to 0.71 at most.
+    if (misfit.SampleLevel(pointSampler, float2(0.5, 0.5), 0).r > 0.76) {
         if (phase < 0.5) return float4(frameA.SampleLevel(pointSampler, uv, 0).rgb, 1.0);
         return float4(frameB.SampleLevel(pointSampler, uv, 0).rgb, 1.0);
     }
@@ -495,6 +557,7 @@ bool FlowFrameGenerator::create(ID3D11Device* device, ID3D11DeviceContext* conte
     if (!makePixelShader(device, kLumaShader, sizeof(kLumaShader) - 1, lumaShader_, error) ||
         !makePixelShader(device, kSearchShader, sizeof(kSearchShader) - 1, searchShader_, error) ||
         !makePixelShader(device, kFlowShader, sizeof(kFlowShader) - 1, flowShader_, error) ||
+        !makePixelShader(device, kAgreeShader, sizeof(kAgreeShader) - 1, agreeShader_, error) ||
         !makePixelShader(device, kSynthesisShader, sizeof(kSynthesisShader) - 1, synthesisShader_, error)) {
         return false;
     }
@@ -547,26 +610,32 @@ bool FlowFrameGenerator::create(ID3D11Device* device, ID3D11DeviceContext* conte
 }
 
 bool FlowFrameGenerator::makeFlow(Level& level) {
-    return makeVectors(level, std::max(1, (level.lumaWidth + 3) / 4), std::max(1, (level.lumaHeight + 3) / 4));
+    const int width = std::max(1, (level.lumaWidth + 3) / 4);
+    const int height = std::max(1, (level.lumaHeight + 3) / 4);
+    return makeVectors(level, width, height) &&
+           makeTarget(width, height, level.agreed, level.agreedView, level.agreedTarget);
 }
 
 bool FlowFrameGenerator::makeVectors(Level& level, int width, int height) {
     level.flowWidth = width;
     level.flowHeight = height;
+    return makeTarget(width, height, level.flow, level.flowView, level.flowTarget);
+}
+
+bool FlowFrameGenerator::makeTarget(int width, int height, ComPtr<ID3D11Texture2D>& texture,
+                                    ComPtr<ID3D11ShaderResourceView>& view, ComPtr<ID3D11RenderTargetView>& target) {
     D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = static_cast<UINT>(level.flowWidth);
-    desc.Height = static_cast<UINT>(level.flowHeight);
+    desc.Width = static_cast<UINT>(width);
+    desc.Height = static_cast<UINT>(height);
     desc.MipLevels = 1;
     desc.ArraySize = 1;
     // Shifts in picture pixels, with sign and fractions; the third channel keeps how well it matched.
     desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
     desc.SampleDesc.Count = 1;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    return SUCCEEDED(device_->CreateTexture2D(&desc, nullptr, level.flow.ReleaseAndGetAddressOf())) &&
-           SUCCEEDED(device_->CreateShaderResourceView(level.flow.Get(), nullptr,
-                                                       level.flowView.ReleaseAndGetAddressOf())) &&
-           SUCCEEDED(device_->CreateRenderTargetView(level.flow.Get(), nullptr,
-                                                     level.flowTarget.ReleaseAndGetAddressOf()));
+    return SUCCEEDED(device_->CreateTexture2D(&desc, nullptr, texture.ReleaseAndGetAddressOf())) &&
+           SUCCEEDED(device_->CreateShaderResourceView(texture.Get(), nullptr, view.ReleaseAndGetAddressOf())) &&
+           SUCCEEDED(device_->CreateRenderTargetView(texture.Get(), nullptr, target.ReleaseAndGetAddressOf()));
 }
 
 bool FlowFrameGenerator::ensureSize(int width, int height) {
@@ -787,6 +856,23 @@ bool FlowFrameGenerator::generate(int slotFrom, ID3D11ShaderResourceView* from, 
     return finish(slotFrom, from, slotTo, to, builtIn, phase, target);
 }
 
+ID3D11ShaderResourceView* FlowFrameGenerator::agree(const Level& level, int index, int slotFrom, int slotTo, float phase) {
+    Constants constants{};
+    constants.phase = phase;
+    constants.frameSize[0] = static_cast<float>(width_);
+    constants.frameSize[1] = static_cast<float>(height_);
+    constants.lumaSize[0] = static_cast<float>(level.lumaWidth);
+    constants.lumaSize[1] = static_cast<float>(level.lumaHeight);
+    constants.scale = static_cast<float>(2 << index);
+    constants.mip = static_cast<float>(index);
+    constants.cells[0] = static_cast<float>(level.flowWidth);
+    constants.cells[1] = static_cast<float>(level.flowHeight);
+    context_->UpdateSubresource(constants_.Get(), 0, nullptr, &constants, 0, 0);
+    ID3D11ShaderResourceView* views[3] = {lumaView_[slotFrom].Get(), lumaView_[slotTo].Get(), level.flowView.Get()};
+    pass(agreeShader_.Get(), level.agreedTarget.Get(), level.flowWidth, level.flowHeight, views, 3);
+    return level.agreedView.Get();
+}
+
 ID3D11ShaderResourceView* FlowFrameGenerator::builtInFlow(int slotFrom, int slotTo, float phase) {
     Constants constants{};
     constants.phase = phase;
@@ -807,7 +893,7 @@ ID3D11ShaderResourceView* FlowFrameGenerator::builtInFlow(int slotFrom, int slot
         context_->UpdateSubresource(constants_.Get(), 0, nullptr, &constants, 0, 0);
         ID3D11ShaderResourceView* views[3] = {lumaView_[slotFrom].Get(), lumaView_[slotTo].Get(), previous};
         pass(flowShader_.Get(), level.flowTarget.Get(), level.flowWidth, level.flowHeight, views, 3);
-        previous = level.flowView.Get();
+        previous = agree(level, index, slotFrom, slotTo, phase);
     }
     // Once more on the finest level with half steps, which is one picture pixel.
     constants.stepSize = constants.scale * 0.5f;
@@ -818,7 +904,7 @@ ID3D11ShaderResourceView* FlowFrameGenerator::builtInFlow(int slotFrom, int slot
         ID3D11ShaderResourceView* views[3] = {lumaView_[slotFrom].Get(), lumaView_[slotTo].Get(), previous};
         pass(flowShader_.Get(), refined_.flowTarget.Get(), refined_.flowWidth, refined_.flowHeight, views, 3);
     }
-    return refined_.flowView.Get();
+    return agree(refined_, 0, slotFrom, slotTo, phase);
 }
 
 bool FlowFrameGenerator::finish(int slotFrom, ID3D11ShaderResourceView* from, int slotTo, ID3D11ShaderResourceView* to,

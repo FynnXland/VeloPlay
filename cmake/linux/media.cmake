@@ -13,7 +13,12 @@
 add_library(veloplay_ffmpeg_media INTERFACE)
 
 if(DEFINED VCPKG_TOOLCHAIN OR DEFINED VCPKG_INSTALLED_DIR)
-    if(NOT FFMPEG_libavformat_FOUND OR NOT FFMPEG_libswscale_FOUND)
+    # FindFFMPEG names the parts it found only the first time a build folder is configured; after that it
+    # takes everything from the cache. So the answer is remembered here as well.
+    if(FFMPEG_libavformat_FOUND AND FFMPEG_libswscale_FOUND)
+        set(VELOPLAY_FFMPEG_HAS_MEDIA ON CACHE INTERNAL "FFmpeg from vcpkg has avformat and swscale")
+    endif()
+    if(NOT VELOPLAY_FFMPEG_HAS_MEDIA)
         message(FATAL_ERROR "The Linux recorder and capture card need FFmpeg from vcpkg with the features "
                             "\"avformat\" and \"swscale\".")
     endif()

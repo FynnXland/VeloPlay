@@ -50,6 +50,8 @@ public:
 ///    which the two pictures match best, going out from what the level above
 ///    found. Shifts are tried around the moment in between, so the result
 ///    says where things are in the new picture, not in one of the old ones.
+///    After each level every block compares with its neighbours, so that
+///    blocks side by side move together unless the picture says otherwise.
 /// 3. Every pixel of the new picture is fetched from both pictures along
 ///    that shift and mixed. Where the two disagree, because something came
 ///    into view or the search was wrong, it falls back to a plain mix.
@@ -60,7 +62,7 @@ public:
 ///
 /// - A cut. When the game jumps to another picture, nothing in the one
 ///   matches anything in the other, and a mix of both shows as a flash of
-///   two pictures at once. If the fine structure of about half the picture
+///   two pictures at once. If the fine structure of three quarters of the picture
 ///   fits neither along the shift that was found nor in place, the nearer
 ///   of the two real pictures is shown instead. A flash or a fade is no
 ///   cut: there the structure stays where it is.
@@ -104,11 +106,19 @@ private:
         Microsoft::WRL::ComPtr<ID3D11Texture2D> flow;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> flowView;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> flowTarget;
+        // The same after the neighbours had a say; only the levels of the built-in search have it.
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> agreed;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> agreedView;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> agreedTarget;
     };
 
     bool ensureSize(int width, int height);
     bool makeFlow(Level& level);
     bool makeVectors(Level& level, int width, int height);
+    bool makeTarget(int width, int height, Microsoft::WRL::ComPtr<ID3D11Texture2D>& texture,
+                    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& view,
+                    Microsoft::WRL::ComPtr<ID3D11RenderTargetView>& target);
+    ID3D11ShaderResourceView* agree(const Level& level, int index, int slotFrom, int slotTo, float phase);
     ID3D11ShaderResourceView* builtInFlow(int slotFrom, int slotTo, float phase);
     bool hardwareFlow(int slotFrom, int slotTo, float phase, ID3D11ShaderResourceView* builtIn,
                       ID3D11ShaderResourceView*& flow);
@@ -124,6 +134,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader> lumaShader_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> searchShader_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> flowShader_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> agreeShader_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> synthesisShader_;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> pointSampler_;
