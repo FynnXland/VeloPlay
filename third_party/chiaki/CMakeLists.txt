@@ -273,11 +273,46 @@ if(NOT streamconnection_c STREQUAL "${streamconnection_before}")
     file(WRITE "${streamconnection_patched}" "${streamconnection_c}")
 endif()
 
+# takion.c holds back every video packet behind a missing one for a fixed 16
+# ms, a whole picture at 60 fps, and with them the repair data that would make
+# the picture good at once. In a home network packets do not overtake each
+# other, so a missing one is a lost one and waiting that long only delays the
+# picture. vp_session.c names the time instead: short at home, 16 ms on the way
+# from away. As above: if upstream changes the line, the build stops here.
+file(READ "${chiaki_dir}/lib/src/takion.c" takion_c)
+set(reorder_define "#define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps\n")
+string(FIND "${takion_c}" "${reorder_define}" reorder_define_at)
+if(reorder_define_at EQUAL -1)
+    message(FATAL_ERROR "lib/src/takion.c of chiaki-ng no longer has the time it waits for a missing packet. "
+        "Review third_party/chiaki/CMakeLists.txt against commit ${VELOPLAY_CHIAKI_COMMIT}.")
+endif()
+string(REPLACE "${reorder_define}"
+    "int64_t vp_av_reorder_timeout_us(void);\n#define TAKION_AV_REORDER_TIMEOUT_US vp_av_reorder_timeout_us()\n"
+    takion_c "${takion_c}")
+# The socket's buffer there is as small as the window announced to the console,
+# 100 KB: less than one whole picture at a high bitrate. What arrives while the
+# thread is busy for a moment is then thrown away by the system. The window that
+# is announced stays as it was.
+string(REGEX MATCHALL "const int rcvbuf_val = takion->a_rwnd" rcvbuf_lines "${takion_c}")
+list(LENGTH rcvbuf_lines rcvbuf_count)
+if(NOT rcvbuf_count EQUAL 2)
+    message(FATAL_ERROR "lib/src/takion.c of chiaki-ng no longer sets the socket's buffer in two places. "
+        "Review third_party/chiaki/CMakeLists.txt against commit ${VELOPLAY_CHIAKI_COMMIT}.")
+endif()
+string(REPLACE "const int rcvbuf_val = takion->a_rwnd;" "const int rcvbuf_val = 1024 * 1024;" takion_c "${takion_c}")
+set(takion_patched "${chiaki_generated}/takion_local.c")
+if(EXISTS "${takion_patched}")
+    file(READ "${takion_patched}" takion_before)
+endif()
+if(NOT takion_c STREQUAL "${takion_before}")
+    file(WRITE "${takion_patched}" "${takion_c}")
+endif()
+
 set(chiaki_units
     audio audioreceiver audiosender base64 bitstream congestioncontrol controller ctrl
     discovery discoveryservice ecdh fec feedback feedbacksender frameprocessor gkcrypt http
     launchspec log opusdecoder opusencoder orientation packetstats random regist reorderqueue
-    rpcrypt senkusha session sock stoppipe takion takionsendbuffer thread
+    rpcrypt senkusha session sock stoppipe takionsendbuffer thread
     time videoreceiver)
 set(chiaki_sources)
 foreach(unit IN LISTS chiaki_units)
@@ -290,6 +325,7 @@ add_library(veloplay_chiaki STATIC
     "${chiaki_dir}/lib/src/remote/rudpsendbuffer.c"
     "${common_patched}"
     "${streamconnection_patched}"
+    "${takion_patched}"
     generated/takion.pb.c
     ${chiaki_psn_sources}
     vp_session.c)

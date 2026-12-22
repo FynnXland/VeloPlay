@@ -340,6 +340,7 @@ struct Strings {
     const char* pauseBody;
     const char* resume;
     const char* streamKeys;
+    const char* streamPadKeys; // {0} = Touchpad or Create
     const char* hudDecoder;
     const char* noticeBitrateLowered; // {0} = new rate in Mbit/s
     const char* noticePsnNoAnswer;    // {0} = console
@@ -378,6 +379,7 @@ struct Strings {
     const char* pauseNoController;
     const char* pauseQuick;
     const char* pauseKeys;
+    const char* pausePadKeys;  // {0} = Touchpad or Create
     const char* pauseLayout;
     const char* micTitle;
     const char* micEnable;

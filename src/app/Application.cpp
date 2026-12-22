@@ -741,6 +741,7 @@ void Application::frame() {
     ImGui::NewFrame();
     ui_->draw(model_);
     ImGui::Render();
+    controller_->setMenuOverPicture(streaming && ui_->menuOverPicture());
     // Keys and mouse go to the game while its picture is all there is on
     // screen and this window is the one in front; a menu, the settings or
     // another window take them back.
@@ -1150,12 +1151,12 @@ void Application::logStreamSummary(std::chrono::steady_clock::time_point now) {
     const StreamStats& stream = *model_.stream;
     const media::MediaPipeline::Stats media = pipeline_ ? pipeline_->stats() : media::MediaPipeline::Stats{};
     spdlog::info("Stream: console {:.1f} fps, shown {:.1f} fps, {:.1f} Mbit/s, loss {:.1f} %, decoder {:.1f} ms "
-                 "(slowest {:.1f} ms), {} decoded, {} dropped, {} failed, frame generation {}x, {:.0f} ms inside the PC, "
+                 "(slowest {:.1f} ms), {} decoded, {} dropped, {} failed, {} damaged ({} not shown), frame generation {}x, {:.0f} ms inside the PC, "
                  "{:.1f} ms waited for late pictures, {} refreshes without a new picture, {} pictures never shown, "
                  "{} dropped from the queue, screen {:.0f} Hz{}{}{}",
                  stream.streamFps, stream.outputFps, stream.bitrateMbps,
                  stream.packetLossPercent, media.decodeMs, media.decodeMaxMs, media.decodedFrames, media.droppedFrames,
-                 media.failedFrames, pacer_.factor(), insideMs_,
+                 media.failedFrames, media.damagedFrames, media.heldFrames, pacer_.factor(), insideMs_,
                  std::chrono::duration<double, std::milli>(pacer_.reserve()).count(), std::exchange(repeatedRefreshes_, 0),
                  std::exchange(skippedPictures_, 0), std::exchange(overflowPictures_, 0), displayHz_,
                  GetForegroundWindow() == window_ ? "" : ", window not in front",

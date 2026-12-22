@@ -34,6 +34,12 @@ option on compiles and links, which is the check for the C code there.
 
 ## What is left out or replaced
 
+- `streamconnection.c` and `takion.c` are compiled from patched copies; the build stops if upstream
+  changes the lines in question. The first tells `vp_session.c` before the transport closes. The
+  second takes the time it waits for a missing video packet from `vp_session.c` (4 ms in the home
+  network, 16 ms as upstream has it on the way from away) and asks the system for a socket buffer of
+  1 MB instead of 100 KB.
+- `vp_damage.h` (ours) follows which pictures are built on one that never arrived.
 - Without `VELOPLAY_PSN`: `aia.c`, `aia_openssl.c`, `remote/holepunch.c` are not compiled;
   `common.c` is compiled from a copy with the two lines removed that call into `aia.c` (the build
   stops if upstream changes those lines); `holepunch_stub.c` provides the holepunch functions the

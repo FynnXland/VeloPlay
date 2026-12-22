@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(VeloPlay
-    VERSION 1.18.0
+    VERSION 1.19.0
     DESCRIPTION "Remote Play client for PS5 with frame generation and upscaling"
     LANGUAGES C CXX)
 
@@ -73,6 +73,7 @@ add_library(veloplay_core STATIC
     src/update/Updater.cpp
     src/input/ControllerState.cpp
     src/input/InputMerger.cpp
+    src/input/PadGate.cpp
     src/input/KeyboardMouse.cpp
     src/input/Wheel.cpp
     src/input/VirtualController.cpp

@@ -39,10 +39,11 @@ public:
     /// that waits is thrown away, the unit is not taken either, and the
     /// number of units lost comes back in `dropped`: frames after a gap
     /// cannot be decoded, so the stream has to restart from a key frame.
-    bool push(std::vector<std::uint8_t> unit, Clock::time_point now, std::size_t& dropped);
+    /// `damaged` stays with the unit and comes back from pop().
+    bool push(std::vector<std::uint8_t> unit, Clock::time_point now, std::size_t& dropped, bool damaged = false);
 
     /// The oldest unit. `since`, if given, receives when it was pushed.
-    std::optional<std::vector<std::uint8_t>> pop(Clock::time_point* since = nullptr);
+    std::optional<std::vector<std::uint8_t>> pop(Clock::time_point* since = nullptr, bool* damaged = nullptr);
     void clear() { units_.clear(); }
     [[nodiscard]] bool empty() const { return units_.empty(); }
     [[nodiscard]] std::size_t size() const { return units_.size(); }
@@ -51,6 +52,7 @@ private:
     struct Entry {
         std::vector<std::uint8_t> unit;
         Clock::time_point since;
+        bool damaged = false;
     };
     Limits limits_{};
     std::deque<Entry> units_;
@@ -66,6 +68,10 @@ private:
 /// pile up in a small buffer and are lost once it is full.
 class MediaPipeline final : public session::IMediaSink {
 public:
+    /// How long the last good picture may stay instead of damaged ones. The console needs about one
+    /// round trip to go on from a picture that arrived; if it takes longer, movement matters more.
+    static constexpr std::chrono::milliseconds kHoldGoodPicture{100};
+
     struct Options {
         void* d3d11Device = nullptr;      // ID3D11Device* for decoding on the graphics card
         IAudioOutput* audio = nullptr;    // game sound; may be null
@@ -76,6 +82,8 @@ public:
         std::uint64_t decodedFrames = 0;
         std::uint64_t failedFrames = 0;
         std::uint64_t droppedFrames = 0; // thrown away because the decoder fell behind
+        std::uint64_t damagedFrames = 0; // built on a picture that never arrived (see IMediaSink::onVideo)
+        std::uint64_t heldFrames = 0;    // of those, not shown: the last good picture stayed instead
         double decodeMs = 0.0;           // smoothed time per picture
         double decodeMaxMs = 0.0;        // the slowest picture of the last one to two seconds
         bool hardware = false;
@@ -107,7 +115,7 @@ public:
     // IMediaSink
     void begin(const StreamSettings& stream) override;
     void end() override;
-    bool onVideo(std::span<const std::uint8_t> accessUnit, int framesLost, bool recovered) override;
+    bool onVideo(std::span<const std::uint8_t> accessUnit, int framesLost, bool damaged) override;
     void onAudioFormat(const session::AudioFormat& format) override;
     void onAudio(std::span<const std::uint8_t> packet) override;
     bool onHaptics(std::span<const std::int16_t> stereo) override;

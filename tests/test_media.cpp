@@ -202,6 +202,18 @@ TEST(AudioDecoder, DecodesAnOpusPacket) {
     EXPECT_LT(peak, 20000);
 
     EXPECT_FALSE((*decoder)->decode({}).ok());
+
+    // A lost packet is carried on for as long as one lasts, with the tone and not with silence.
+    const auto carriedOn = (*decoder)->conceal();
+    ASSERT_TRUE(carriedOn.ok()) << carriedOn.error().message;
+    ASSERT_EQ(carriedOn->size(), 480u * 2u);
+    peak = 0;
+    for (std::int16_t sample : *carriedOn) peak = std::max(peak, std::abs(static_cast<int>(sample)));
+    EXPECT_GT(peak, 2000);
+    auto fresh = media::AudioDecoder::create(48000, 2);
+    ASSERT_TRUE(fresh.ok());
+    EXPECT_FALSE((*fresh)->conceal().ok()); // nothing heard yet
+
     const Bytes junk = {0xff, 0xff, 0xff};
     (void)(*decoder)->decode(junk); // may fail, must not crash
     EXPECT_FALSE(media::AudioDecoder::create(48000, 6).ok());
@@ -288,6 +300,49 @@ TEST(AudioBuffer, RefillsAfterRunningDry) {
     EXPECT_EQ(buffer.underruns(), 1u);
     buffer.push(half);
     EXPECT_EQ(buffer.pop(out), 480u);
+}
+
+// A packet 10 ms too late used to cost the whole reserve in silence. Half of it is enough to go on,
+// the rest grows back while it plays; and neither end of the gap is a click.
+TEST(AudioBuffer, AShortGapStaysShortAndDoesNotClick) {
+    media::AudioBuffer buffer(48000, 2, 80ms, 300ms);
+    const std::vector<std::int16_t> packet(480 * 2, 8000);
+    std::vector<std::int16_t> out(480 * 2);
+    for (int i = 0; i < 8; ++i) buffer.push(packet);
+    for (int i = 0; i < 8; ++i) ASSERT_EQ(buffer.pop(out), 480u);
+
+    // The link stops. The sound falls to nothing without a jump.
+    int largestStep = 0;
+    int before = 8000;
+    const auto follow = [&] {
+        for (std::size_t i = 0; i < out.size(); i += 2) {
+            largestStep = std::max(largestStep, std::abs(out[i] - before));
+            before = out[i];
+        }
+    };
+    EXPECT_LT(buffer.pop(out), 60u); // a rest of what was played twice to grow the reserve
+    follow();
+    EXPECT_EQ(out.back(), 0);
+    EXPECT_EQ(buffer.underruns(), 1u);
+
+    // It comes back at its usual pace: 40 ms are waited for, not 80.
+    int silentBlocks = 0;
+    for (int i = 0; i < 20; ++i) {
+        buffer.push(packet);
+        if (buffer.pop(out) == 0u) ++silentBlocks;
+        follow();
+    }
+    EXPECT_EQ(silentBlocks, 3);
+    EXPECT_EQ(out.back(), 8000);
+    EXPECT_LT(largestStep, 100); // 8000 at once would be the click
+
+    // And the reserve is whole again after a while, without another gap.
+    for (int i = 0; i < 1000; ++i) {
+        buffer.push(packet);
+        ASSERT_EQ(buffer.pop(out), 480u);
+    }
+    EXPECT_GE(buffer.buffered(), 80ms - 25ms);
+    EXPECT_EQ(buffer.underruns(), 1u);
 }
 
 TEST(AudioBuffer, DropsOldAudioInsteadOfFallingBehind) {
@@ -534,6 +589,37 @@ TEST(MediaPipeline, HandsOutEveryPictureWithItsTimes) {
         if (i > 0) EXPECT_GT(frames[i].sequence, frames[i - 1].sequence);
     }
     EXPECT_TRUE(pipeline.takeFrames().empty()); // handed out once
+    pipeline.end();
+}
+
+// What the library built on a picture that never arrived decodes, but looks wrong. The last good
+// picture stays instead, for a moment only: after that something that moves is better than nothing.
+TEST(MediaPipeline, KeepsTheLastGoodPictureInsteadOfDamagedOnesForAMoment) {
+    media::MediaPipeline pipeline({});
+    StreamSettings stream;
+    stream.codec = VideoCodec::H264;
+    pipeline.begin(stream);
+    const auto units = accessUnits(readClip("clip.h264"), false);
+    ASSERT_GE(units.size(), 5u);
+    const auto show = [&](std::size_t unit, bool damaged) {
+        EXPECT_TRUE(pipeline.onVideo(units[unit], damaged ? 1 : 0, damaged));
+        EXPECT_TRUE(pipeline.waitUntilIdle(5000ms));
+        return pipeline.takeFrames().size();
+    };
+    EXPECT_EQ(show(0, false), 1u);
+    const std::size_t shownAtOnce = show(1, true);
+    EXPECT_EQ(shownAtOnce + pipeline.stats().heldFrames, 1u);
+    EXPECT_EQ(pipeline.stats().damagedFrames, 1u);
+    EXPECT_EQ(pipeline.stats().heldFrames, 1u);
+
+    // It goes on for longer than anybody would want to look at a still: shown as it is.
+    std::this_thread::sleep_for(media::MediaPipeline::kHoldGoodPicture);
+    EXPECT_EQ(show(2, true), 1u);
+    EXPECT_EQ(show(3, false), 1u);
+    EXPECT_EQ(show(4, true), 0u);
+    EXPECT_EQ(pipeline.stats().decodedFrames, 5u);
+    EXPECT_EQ(pipeline.stats().failedFrames, 0u);
+    EXPECT_EQ(pipeline.stats().damagedFrames, 3u);
     pipeline.end();
 }
 

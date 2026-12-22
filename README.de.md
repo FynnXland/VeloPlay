@@ -233,7 +233,7 @@ beim Verbinden danach.
 
 | Taste | Wirkung |
 | --- | --- |
-| Esc | Menü mit **Weiter**, **Trennen** und **PS5 in den Ruhemodus** |
+| Esc, oder am Controller Touchpad gedrückt halten + Options | Menü mit **Weiter**, **Trennen** und **PS5 in den Ruhemodus** |
 | F11 | Vollbild ein und aus |
 | F9 | Anzeige mit den Werten der Verbindung ein und aus |
 | F10 | Startet eine Videoaufnahme mit Ton und beendet sie. Das Video landet als MP4 unter Videos\VeloPlay, ohne VeloPlays Anzeige |

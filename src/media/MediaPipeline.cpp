@@ -57,7 +57,7 @@ void MediaPipeline::end() {
     if (options_.haptics) options_.haptics->stop();
 }
 
-bool DecodeQueue::push(std::vector<std::uint8_t> unit, Clock::time_point now, std::size_t& dropped) {
+bool DecodeQueue::push(std::vector<std::uint8_t> unit, Clock::time_point now, std::size_t& dropped, bool damaged) {
     dropped = 0;
     const bool late = !units_.empty() && now - units_.front().since > limits_.maxWait;
     if (late || units_.size() >= limits_.maxUnits) {
@@ -65,19 +65,20 @@ bool DecodeQueue::push(std::vector<std::uint8_t> unit, Clock::time_point now, st
         units_.clear();
         return false;
     }
-    units_.push_back({std::move(unit), now});
+    units_.push_back({std::move(unit), now, damaged});
     return true;
 }
 
-std::optional<std::vector<std::uint8_t>> DecodeQueue::pop(Clock::time_point* since) {
+std::optional<std::vector<std::uint8_t>> DecodeQueue::pop(Clock::time_point* since, bool* damaged) {
     if (units_.empty()) return std::nullopt;
     if (since) *since = units_.front().since;
+    if (damaged) *damaged = units_.front().damaged;
     std::vector<std::uint8_t> unit = std::move(units_.front().unit);
     units_.pop_front();
     return unit;
 }
 
-bool MediaPipeline::onVideo(std::span<const std::uint8_t> accessUnit, int, bool) {
+bool MediaPipeline::onVideo(std::span<const std::uint8_t> accessUnit, int, bool damaged) {
     // A picture was lost on our side since the last call. What follows refers
     // to it, so this unit is of no use either. Saying so makes the session
     // ask the console for a key frame and hold back everything until then.
@@ -91,7 +92,7 @@ bool MediaPipeline::onVideo(std::span<const std::uint8_t> accessUnit, int, bool)
         // Asked once more under the lock: setDevice() sets it while it empties the queue.
         if (pictureLost_.exchange(false)) return false;
         taken = queue_.push(std::vector<std::uint8_t>(accessUnit.begin(), accessUnit.end()),
-                            std::chrono::steady_clock::now(), dropped);
+                            std::chrono::steady_clock::now(), dropped, damaged);
     }
     if (!taken) {
         std::lock_guard lock(mutex_);
@@ -137,16 +138,18 @@ void MediaPipeline::decodeLoop() {
     // for the processor: a black picture until the end would be the alternative.
     bool onProcessor = false;
     int failuresInARow = 0;
+    std::chrono::steady_clock::time_point lastGood{}; // arrival of the last picture that was not damaged
     while (true) {
         std::vector<std::uint8_t> unit;
         std::chrono::steady_clock::time_point received{};
+        bool damaged = false;
         {
             std::unique_lock lock(queueMutex_);
             decoding_ = false;
             queueChanged_.notify_all();
             queueChanged_.wait(lock, [&] { return stopping_ || !queue_.empty(); });
             if (stopping_) return;
-            unit = std::move(*queue_.pop(&received));
+            unit = std::move(*queue_.pop(&received, &damaged));
             decoding_ = true;
         }
         {
@@ -219,6 +222,17 @@ void MediaPipeline::decodeLoop() {
             stats_.decoder = video_->description();
             (*decoded)->receivedAt = received;
             (*decoded)->decodedAt = std::chrono::steady_clock::now();
+            if (damaged) {
+                // It had to be decoded, later pictures may build on it. But the last good picture is
+                // the better one to look at for a moment, and nothing in between is computed towards it.
+                ++stats_.damagedFrames;
+                if (lastGood != std::chrono::steady_clock::time_point{} && received - lastGood < kHoldGoodPicture) {
+                    ++stats_.heldFrames;
+                    continue;
+                }
+            } else {
+                lastGood = received;
+            }
             pending_.push_back(std::move(**decoded));
             // Nobody fetches: keep the newest few, so a window that is busy does not pile up pictures.
             while (pending_.size() > 4) pending_.pop_front();
@@ -249,7 +263,8 @@ void MediaPipeline::onAudioFormat(const session::AudioFormat& format) {
 
 void MediaPipeline::onAudio(std::span<const std::uint8_t> packet) {
     if (!audio_) return;
-    const auto pcm = audio_->decode(packet);
+    // An empty packet stands for one that was lost.
+    const auto pcm = packet.empty() ? audio_->conceal() : audio_->decode(packet);
     if (pcm) options_.audio->write(*pcm);
 }
 

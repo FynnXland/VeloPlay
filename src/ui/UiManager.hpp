@@ -48,6 +48,8 @@ public:
     /// True while the picture of the game is all there is on screen: no
     /// menu, no settings. Keys and mouse can go to the game then.
     [[nodiscard]] bool pictureOwnsInput() const { return pictureOwnsInput_; }
+    /// The menu, or the settings opened from it, lie over the running picture: the controller belongs to them.
+    [[nodiscard]] bool menuOverPicture() const { return menuOverPicture_; }
     /// Height in pixels of the bar the screens drew at the top of the window
     /// in the last frame, and how much of its right end the buttons take.
     /// The rest of the bar is where the window is dragged by. Zero while no
@@ -159,6 +161,11 @@ private:
     bool adviceApplied_ = false;
     bool pauseMenu_ = false; // the menu over a running picture, opened with Esc
     bool pictureOwnsInput_ = false;
+    bool menuOverPicture_ = false;
+    bool padFed_ = false;                 // the controller reached ImGui in the frame before
+    bool padReleased_ = false;            // the controller was let go once since that menu opened
+    std::uint32_t padMenuPressesSeen_ = 0; // UiModel::padMenuPresses, as of the last frame
+    bool menuOpenedByPad_ = false;        // show where the controller is right away
     float windowBarHeight_ = 0.0f;
     bool barPeek_ = false; // the bar is over the picture because the pointer went to the top edge
     double pointerMovedAt_ = 0.0; // ImGui time of the last move of the pointer, to hide it over the picture

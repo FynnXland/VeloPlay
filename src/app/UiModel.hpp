@@ -184,6 +184,9 @@ struct UiModel {
     input::ControllerInfo controller;
     std::vector<input::ControllerInfo> controllers;
     input::ControllerState controllerState; // drives gamepad navigation
+    /// Counts how often touchpad and Options (without a touchpad: Create and Options) were pressed
+    /// together during a stream. That opens and closes the menu over the picture.
+    std::uint32_t padMenuPresses = 0;
 
     PairingStatus pairing;
     AccountLookup accountLookup;

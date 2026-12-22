@@ -277,6 +277,7 @@ void AppController::fillModel(UiModel& model) {
     model.controller = active.value_or(input::ControllerInfo{});
     model.controllers = controllers_.controllers();
     model.controllerState = controllers_.state();
+    model.padMenuPresses = padMenuPresses_.load(std::memory_order_relaxed);
     model.microphoneAvailable = options_.microphone != nullptr;
     model.microphoneLive = micLive_ && options_.microphone->recording();
     model.microphoneMissing = micLive_ && !options_.microphone->recording();
@@ -484,17 +485,25 @@ void AppController::pumpInput(std::stop_token stop) {
         // Straight from the device, not what update() saw at the last picture.
         // Controller first, then keys and mouse, then scripts: each adds to what is before it.
         pumpSession_->setControllerState(
-            input::mergeInputs(input::mergeInputs(input::mergeInputs(controllers_.readNow(), controllers_.wheelNow()),
+            input::mergeInputs(input::mergeInputs(input::mergeInputs(throughGate(controllers_.readNow()), controllers_.wheelNow()),
                                                   keyboardMouse_.state(now)),
                                virtualController_.state(now)),
             now);
     }
 }
 
+input::ControllerState AppController::throughGate(const input::ControllerState& pad) {
+    padGate_.setMenuButton(padHasTouchpad_.load(std::memory_order_relaxed) ? input::Button::Touchpad : input::Button::Create);
+    const input::PadGate::Output out = padGate_.step(pad, menuOverPicture_.load(std::memory_order_relaxed));
+    if (out.menuPressed) padMenuPresses_.fetch_add(1, std::memory_order_relaxed);
+    return out.state;
+}
+
 input::ControllerState AppController::sessionInput() {
+    std::lock_guard lock(pumpMutex_); // the gate belongs to whoever sends
     const auto now = Clock::now();
     return input::mergeInputs(
-        input::mergeInputs(input::mergeInputs(controllers_.state(), controllers_.wheelNow()), keyboardMouse_.state(now)),
+        input::mergeInputs(input::mergeInputs(throughGate(controllers_.state()), controllers_.wheelNow()), keyboardMouse_.state(now)),
         virtualController_.state(now));
 }
 
@@ -723,6 +732,7 @@ bool AppController::startAttempt() {
                               : "in this PC's home network");
         }
         session_->away = away;
+        if (!away) sessionConfig.reorderWait = session::SessionConfig::kReorderWaitAtHome;
         sessionConfig.host = *address;
         where = "at " + *address;
     }
@@ -2069,6 +2079,7 @@ void AppController::updatePairing() {
 
 void AppController::updateControllers() {
     controllers_.update();
+    if (const auto active = controllers_.active()) padHasTouchpad_.store(active->hasTouchpad, std::memory_order_relaxed);
     for (const auto& event : controllers_.takeEvents()) {
         const bool connected = event.kind == input::ControllerManager::Event::Kind::Connected;
         // The header shows the controller at all times, so the log line is enough.

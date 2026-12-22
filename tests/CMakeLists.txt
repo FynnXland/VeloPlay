@@ -9,6 +9,8 @@ add_executable(veloplay_tests
     test_registration.cpp
     test_network.cpp
     test_input.cpp
+    test_pad_gate.cpp
+    test_damage.cpp
     test_remote_control.cpp
     test_config.cpp
     test_stream_alerts.cpp

@@ -151,6 +151,7 @@ public:
         info.codec = codecFor(config.stream);
         info.dualsense = config.dualSense ? 1 : 0;
         info.packet_loss_max = kReportedPacketLossMax;
+        info.reorder_wait_ms = static_cast<std::uint32_t>(config.reorderWait.count());
 
         VpCallbacks callbacks{};
         callbacks.user = this;
@@ -388,12 +389,12 @@ private:
     }
 
     static int onVideo(void* user, const std::uint8_t* data, std::size_t size, std::int32_t framesLost,
-                       int recovered) {
+                       int damaged) {
         ChiakiSession& session = self(user);
         session.meter_.addVideo(size, framesLost);
         IMediaSink* sink = session.sink_.load();
         if (!sink) return 1;
-        return sink->onVideo({data, size}, framesLost, recovered != 0) ? 1 : 0;
+        return sink->onVideo({data, size}, framesLost, damaged != 0) ? 1 : 0;
     }
 
     static void onHaptics(void* user, const std::int16_t* stereo, std::size_t frames) {

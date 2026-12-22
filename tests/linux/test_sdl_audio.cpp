@@ -85,6 +85,10 @@ TEST_F(LinuxSound, PlaysWhatIsWrittenAndTapsExactlyThat) {
         const int left = heard[i];
         EXPECT_EQ(heard[i + 1], -left) << "frame " << i / 2 << " came apart";
         if (left == 0) continue; // silence before and after
+        if (last == 4800) { // the end of what was written: from there it fades into silence
+            EXPECT_LE(left, 4800);
+            continue;
+        }
         EXPECT_GE(left, last) << "out of order at frame " << i / 2;
         if (left != last) ++distinct;
         last = left;

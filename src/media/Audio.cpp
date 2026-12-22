@@ -69,6 +69,14 @@ Result<std::span<const std::int16_t>> AudioDecoder::decode(std::span<const std::
     const int frames = opus_decode(static_cast<OpusDecoder*>(decoder_), packet.data(),
                                    static_cast<opus_int32>(packet.size()), pcm_.data(), capacity, 0);
     if (frames < 0) return Error{ErrorCode::InvalidData, std::string("Opus: ") + opus_strerror(frames)};
+    packetFrames_ = frames;
+    return std::span<const std::int16_t>(pcm_.data(), static_cast<std::size_t>(frames * channels_));
+}
+
+Result<std::span<const std::int16_t>> AudioDecoder::conceal() {
+    if (packetFrames_ <= 0) return Error{ErrorCode::InvalidData, "nothing heard yet to carry on"};
+    const int frames = opus_decode(static_cast<OpusDecoder*>(decoder_), nullptr, 0, pcm_.data(), packetFrames_, 0);
+    if (frames < 0) return Error{ErrorCode::InvalidData, std::string("Opus: ") + opus_strerror(frames)};
     return std::span<const std::int16_t>(pcm_.data(), static_cast<std::size_t>(frames * channels_));
 }
 
@@ -78,7 +86,8 @@ AudioBuffer::AudioBuffer(int sampleRate, int channels, std::chrono::milliseconds
       channels_(channels),
       targetFrames_(static_cast<std::size_t>(sampleRate) * static_cast<std::size_t>(target.count()) / 1000),
       limitFrames_(std::max(static_cast<std::size_t>(sampleRate) * static_cast<std::size_t>(limit.count()) / 1000,
-                            targetFrames_ + 1)) {}
+                            targetFrames_ + 1)),
+      lastOut_(static_cast<std::size_t>(channels), std::int16_t{0}) {}
 
 void AudioBuffer::push(std::span<const std::int16_t> interleaved) {
     std::lock_guard lock(mutex_);
@@ -116,12 +125,29 @@ std::size_t AudioBuffer::pop(std::span<std::int16_t> out) {
     const std::size_t wanted = out.size() / channels;
     const std::size_t available = (samples_.size() - readIndex_) / channels;
 
+    const std::size_t fadeFrames = static_cast<std::size_t>(sampleRate_) / 200; // 5 ms
+    const auto silenceFrom = [&](std::size_t frame) {
+        for (; frame < wanted; ++frame) {
+            for (std::size_t c = 0; c < channels; ++c) {
+                out[frame * channels + c] = static_cast<std::int16_t>(
+                    static_cast<std::int64_t>(lastOut_[c]) * static_cast<std::int64_t>(fadeOutLeft_) /
+                    static_cast<std::int64_t>(fadeFrames + 1));
+            }
+            if (fadeOutLeft_ > 0) --fadeOutLeft_;
+        }
+    };
+
     if (filling_) {
-        if (available < targetFrames_ || available == 0) {
-            std::fill(out.begin(), out.end(), std::int16_t{0});
+        // After a gap half the reserve is enough to go on; waiting for all of it made the gap longer
+        // than the link did. A small reserve (haptics) is waited for in full.
+        const std::size_t small = static_cast<std::size_t>(sampleRate_) / 50; // 20 ms
+        const std::size_t enough = underruns_ == 0 ? targetFrames_ : std::max(targetFrames_ / 2, std::min(targetFrames_, small));
+        if (available < enough || available == 0) {
+            silenceFrom(0);
             return 0;
         }
         filling_ = false;
+        fadeInLeft_ = underruns_ == 0 ? 0 : fadeFrames;
         level_ = static_cast<double>(available);
     }
 
@@ -132,15 +158,26 @@ std::size_t AudioBuffer::pop(std::span<std::int16_t> out) {
     const int steer = level_ > static_cast<double>(targetFrames_) + tolerance   ? 1
                       : level_ < static_cast<double>(targetFrames_) - tolerance ? -1
                                                                                 : 0;
+    const bool farBelow = level_ < static_cast<double>(targetFrames_) - static_cast<double>(sampleRate_) * 0.020;
+    const std::size_t nudgeEvery = farBelow ? kNudgeEveryFarBelow : kNudgeEvery;
     const std::size_t end = samples_.size() / channels;
     std::size_t from = readIndex_ / channels;
     std::size_t real = 0;
     while (real < wanted && from < end) {
         std::copy_n(samples_.begin() + static_cast<std::ptrdiff_t>(from * channels), channels,
                     out.begin() + static_cast<std::ptrdiff_t>(real * channels));
+        if (fadeInLeft_ > 0) {
+            for (std::size_t c = 0; c < channels; ++c) {
+                std::int16_t& sample = out[real * channels + c];
+                sample = static_cast<std::int16_t>(static_cast<std::int64_t>(sample) *
+                                                   static_cast<std::int64_t>(fadeFrames - fadeInLeft_) /
+                                                   static_cast<std::int64_t>(fadeFrames));
+            }
+            --fadeInLeft_;
+        }
         ++real;
         std::size_t step = 1;
-        if (steer != 0 && ++nudgeCounter_ >= kNudgeEvery) {
+        if (steer != 0 && ++nudgeCounter_ >= nudgeEvery) {
             nudgeCounter_ = 0;
             if (steer > 0 && from + 2 < end) step = 2;    // one frame left out
             else if (steer < 0) step = 0;                 // this frame again
@@ -148,11 +185,15 @@ std::size_t AudioBuffer::pop(std::span<std::int16_t> out) {
         }
         from += step;
     }
-    std::fill(out.begin() + static_cast<std::ptrdiff_t>(real * channels), out.end(), std::int16_t{0});
+    if (real > 0) {
+        std::copy_n(out.begin() + static_cast<std::ptrdiff_t>((real - 1) * channels), channels, lastOut_.begin());
+    }
     readIndex_ = from * channels;
     if (real < wanted) {
         ++underruns_;
         filling_ = true;
+        fadeOutLeft_ = fadeFrames;
+        silenceFrom(real);
     }
     return real;
 }

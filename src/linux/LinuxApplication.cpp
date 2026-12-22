@@ -836,6 +836,7 @@ void LinuxApplication::frame() {
     ImGui::NewFrame();
     ui_->draw(model_);
     ImGui::Render();
+    controller_->setMenuOverPicture(streaming && ui_->menuOverPicture());
     // Not with a capture card: nothing goes from here to its console, and the pointer would be held for nothing.
     setGameInput(streaming && !model_.session.capture && config.controller.keyboardMouse.enabled &&
                  ui_->pictureOwnsInput() && !controller_->capturingKey() && inFront());
@@ -1085,11 +1086,12 @@ void LinuxApplication::logStreamSummary(std::chrono::steady_clock::time_point no
     const StreamStats& stream = *model_.stream;
     const media::MediaPipeline::Stats media = pipeline_ ? pipeline_->stats() : media::MediaPipeline::Stats{};
     spdlog::info("Stream: console {:.1f} fps, shown {:.1f} fps, {:.1f} Mbit/s, loss {:.1f} %, decoder {:.1f} ms "
-                 "(slowest {:.1f} ms), {} decoded, {} dropped, {} failed, frame generation {}x, {:.0f} ms inside the PC, "
+                 "(slowest {:.1f} ms), {} decoded, {} dropped, {} failed, {} damaged ({} not shown), frame generation {}x, {:.0f} ms inside the PC, "
                  "{:.1f} ms waited for late pictures, {} refreshes without a new picture, {} pictures never shown, "
                  "{} dropped from the queue, screen {:.0f} Hz{}{}",
                  stream.streamFps, stream.outputFps, stream.bitrateMbps, stream.packetLossPercent, media.decodeMs,
-                 media.decodeMaxMs, media.decodedFrames, media.droppedFrames, media.failedFrames, pacer_.factor(), insideMs_,
+                 media.decodeMaxMs, media.decodedFrames, media.droppedFrames, media.failedFrames, media.damagedFrames,
+                 media.heldFrames, pacer_.factor(), insideMs_,
                  std::chrono::duration<double, std::milli>(pacer_.reserve()).count(), std::exchange(repeatedRefreshes_, 0),
                  std::exchange(skippedPictures_, 0), std::exchange(overflowPictures_, 0), displayHz_,
                  inFront() ? "" : ", window not in front", cadence_.halved() ? ", game at 30 fps (every other picture repeats)" : "");

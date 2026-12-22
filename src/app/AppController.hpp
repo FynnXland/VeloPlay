@@ -19,6 +19,7 @@
 #include "app/LinkHistory.hpp"
 #include "app/UiModel.hpp"
 #include "input/ControllerManager.hpp"
+#include "input/PadGate.hpp"
 #include "input/RemoteControl.hpp"
 #include "input/KeyboardMouse.hpp"
 #include "media/Audio.hpp"
@@ -149,6 +150,9 @@ public:
     /// Physical controller combined with scripted input, ready to be sent to
     /// the console.
     [[nodiscard]] input::ControllerState sessionInput();
+
+    /// VeloPlay's menu or settings lie over the picture: the controller steers them, not the game.
+    void setMenuOverPicture(bool open) { menuOverPicture_.store(open, std::memory_order_relaxed); }
 
     // IUiActions
     void wake(std::string_view hostId) override;
@@ -441,6 +445,12 @@ private:
     void attachPump(session::ISession* session);
     std::mutex pumpMutex_;
     session::ISession* pumpSession_ = nullptr;
+    /// What of the controller goes to the console; called under pumpMutex_ by whoever sends.
+    input::ControllerState throughGate(const input::ControllerState& pad);
+    input::PadGate padGate_; // under pumpMutex_
+    std::atomic<bool> menuOverPicture_{false};
+    std::atomic<bool> padHasTouchpad_{true};
+    std::atomic<std::uint32_t> padMenuPresses_{0};
     std::uint64_t droppedFrames_ = 0; // see noteDroppedFrames()
     double pictureLatenessMs_ = 0.0;  // see notePictureTiming()
     double pictureWaitedMs_ = 0.0;

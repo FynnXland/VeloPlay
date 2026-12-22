@@ -1,6 +1,7 @@
 // Renders the client's screens offscreen and writes them as BMP files.
 //
 //   ui_preview <output directory> [--scale 1.5] [--lang de|en]
+//   ui_preview <output directory> --only 2,85-   only scenes whose name starts with one of these
 //   ui_preview <output directory> --film all     every frame of the scenes for the video
 //
 // On a machine without a display, run it under a virtual one:
@@ -187,6 +188,7 @@ void withController(UiModel& model) {
     model.controller.name = "DualSense Wireless Controller";
     model.controller.type = input::ControllerType::DualSense;
     model.controller.connection = input::ConnectionType::Usb;
+    model.controller.hasTouchpad = true;
     model.controllers = {model.controller};
 }
 
@@ -227,6 +229,29 @@ void withConsoles(UiModel& model) {
     living.runningApp = "Astro Bot";
     model.consoles = {living, console("Arbeitszimmer", "001122AABBDD", "192.168.1.31", ConsoleStatus::Standby, true),
                       console("PS5-417", "001122AABBEE", "192.168.1.44", ConsoleStatus::Ready, false)};
+}
+
+/// A game on screen and a controller in somebody's hands, for scenes in which it opens the menu.
+void playingWithPad(UiModel& model) {
+    withConsoles(model);
+    withController(model);
+    model.state = AppState::Streaming;
+    model.session.consoleName = "Wohnzimmer";
+    model.session.connectedSeconds = 1840;
+    model.stream = playingStats();
+}
+
+/// Touchpad and Options from frame 10 to 16, then each button for three frames, 14 frames apart.
+void menuByPad(UiModel& model, int frame, std::initializer_list<input::Button> presses) {
+    if (frame == 10) model.padMenuPresses = 1;
+    std::uint32_t buttons = 0;
+    if (frame >= 10 && frame < 16) buttons = input::mask(input::Button::Touchpad) | input::mask(input::Button::Options);
+    int at = 26;
+    for (const input::Button button : presses) {
+        if (frame >= at && frame < at + 3) buttons = input::mask(button);
+        at += 14;
+    }
+    model.controllerState.buttons = buttons;
 }
 
 /// Keys and mouse switched on, with a layout of its own for the game that runs.
@@ -968,6 +993,17 @@ std::vector<Scene> scenes() {
              model.session.away = true;
              model.session.connectStage = 2; // through the routers
          }},
+        // The menu over the picture, called and steered with the controller alone.
+        {"85-pause-menu-with-controller", [](UiModel& model, UiManager&) { playingWithPad(model); },
+         [](UiModel& model, int frame) { menuByPad(model, frame, {}); }},
+        {"86-pause-menu-controller-moves", [](UiModel& model, UiManager&) { playingWithPad(model); },
+         [](UiModel& model, int frame) { menuByPad(model, frame, {input::Button::DpadUp, input::Button::DpadUp}); }},
+        {"87-settings-by-controller", [](UiModel& model, UiManager&) { playingWithPad(model); },
+         [](UiModel& model, int frame) {
+             menuByPad(model, frame, {input::Button::DpadRight, input::Button::Cross, input::Button::DpadDown});
+         }},
+        {"88-menu-closed-by-controller", [](UiModel& model, UiManager&) { playingWithPad(model); },
+         [](UiModel& model, int frame) { menuByPad(model, frame, {input::Button::Circle}); }},
         {"28-settings-in-game",
          [](UiModel& model, UiManager& ui) {
              withConsoles(model);
@@ -1250,6 +1286,16 @@ const char* firstExisting(std::initializer_list<const char*> candidates) {
 
 } // namespace
 
+/// `list`: beginnings of names, separated by commas.
+bool startsWithOneOf(const std::string& name, const std::string& list) {
+    for (std::size_t from = 0; from <= list.size();) {
+        const std::size_t to = std::min(list.find(',', from), list.size());
+        if (to > from && name.compare(0, to - from, list, from, to - from) == 0) return true;
+        from = to + 1;
+    }
+    return false;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: ui_preview <output directory> [--scale 1.5] [--lang de|en] [--size 820x560]\n");
@@ -1260,6 +1306,7 @@ int main(int argc, char** argv) {
     std::string language = "de";
     int baseWidth = 1100;
     int baseHeight = 720;
+    std::string only;
     std::string film;
     for (int i = 2; i + 1 < argc; i += 2) {
         if (std::strcmp(argv[i], "--scale") == 0) scale = std::stof(argv[i + 1]);
@@ -1268,6 +1315,7 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--size") == 0) std::sscanf(argv[i + 1], "%dx%d", &baseWidth, &baseHeight);
         // Every frame of the scenes for the video ("all" or the start of a name), as raw pictures.
         if (std::strcmp(argv[i], "--film") == 0) film = argv[i + 1];
+        if (std::strcmp(argv[i], "--only") == 0) only = argv[i + 1];
     }
     gFilmScale = scale;
     gFilmWidth = static_cast<float>(baseWidth);
@@ -1303,6 +1351,7 @@ int main(int argc, char** argv) {
     for (const Scene& scene : filming ? filmScenes() : scenes()) {
         if (filming && film != "all" && scene.name.rfind(film, 0) != 0) continue;
         if (filming && film == "all" && scene.name.rfind("check-", 0) == 0) continue; // a check, asked for by name
+        if (!filming && !only.empty() && !startsWithOneOf(scene.name, only)) continue;
         // A fresh ImGui context per scene: no popup or animation state leaks over.
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();

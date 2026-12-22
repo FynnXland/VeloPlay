@@ -1169,6 +1169,7 @@ public:
         info.name = "DualSense";
         info.type = input::ControllerType::DualSense;
         info.connection = input::ConnectionType::Usb;
+        info.hasTouchpad = true;
         return {info};
     }
     std::optional<input::ControllerState> read(std::uint32_t id) override {
@@ -1223,6 +1224,48 @@ TEST(AppControllerSession, PassesAButtonPressOnWithoutWaitingForTheNextPicture) 
     const int after = h.sessions->inputs();
     std::this_thread::sleep_for(30ms);
     EXPECT_EQ(h.sessions->inputs(), after);
+}
+
+// Touchpad and Options together call VeloPlay's menu, and while it is open the game gets nothing.
+TEST(AppControllerSession, HandsTheControllerToTheMenuAndBackToTheGame) {
+    test::MockConsole console({});
+    auto pad = std::make_shared<ScriptedPad::Shared>();
+    Harness h(console, "session_pad_menu.json", true, 60s, 1000us, std::make_unique<ScriptedPad>(pad));
+    ASSERT_TRUE(h.pair());
+    h.sessions->scripts.push_back({test::FakeSessionHub::connected()});
+    h.app->connect(Harness::kHostId);
+    ASSERT_TRUE(h.runUntil([&] { return h.model.state == AppState::Streaming; }));
+    h.app->update(); // so the pump knows the session
+    const std::uint32_t before = h.model.padMenuPresses;
+    const auto hold = [&](std::uint32_t buttons, std::uint8_t r2) {
+        std::lock_guard lock(pad->mutex);
+        pad->state.buttons = buttons;
+        pad->state.r2 = r2;
+    };
+    const auto sent = [&](std::uint32_t buttons, std::uint8_t r2) {
+        return test::waitFor([&] { return h.sessions->input().buttons == buttons && h.sessions->input().r2 == r2; }, 2000ms);
+    };
+    hold(input::mask(input::Button::Touchpad), 200);
+    ASSERT_TRUE(sent(input::mask(input::Button::Touchpad), 200));
+    hold(input::mask(input::Button::Touchpad) | input::mask(input::Button::Options), 200);
+    ASSERT_TRUE(h.runUntil([&] { return h.model.padMenuPresses == before + 1; }));
+
+    h.app->setMenuOverPicture(true); // what the window says once the menu is there
+    EXPECT_TRUE(sent(0, 0));
+    hold(input::mask(input::Button::Cross), 200); // "Resume"
+    std::this_thread::sleep_for(20ms);
+    EXPECT_TRUE(sent(0, 0));
+    h.app->setMenuOverPicture(false);
+    EXPECT_TRUE(sent(0, 200)); // that Cross was not for the game
+    hold(0, 0);
+    ASSERT_TRUE(sent(0, 0));
+    hold(input::mask(input::Button::Cross), 0);
+    EXPECT_TRUE(sent(input::mask(input::Button::Cross), 0));
+    EXPECT_EQ(h.model.padMenuPresses, before + 1);
+
+    // At home a missing packet is not waited for as long as on the way from away.
+    ASSERT_FALSE(h.sessions->configs.empty());
+    EXPECT_EQ(h.sessions->configs.back().reorderWait, session::SessionConfig::kReorderWaitAtHome);
 }
 
 namespace {

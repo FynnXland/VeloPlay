@@ -348,10 +348,11 @@ constexpr Strings kGerman = {
     .pauseBody = "Das Spiel läuft weiter",
     .resume = "Weiter",
     .streamKeys = "Esc: Menü  ·  F11: Vollbild  ·  F9: Anzeige  ·  F8: Hochskalierung  ·  F12: Foto",
+    .streamPadKeys = "Menü: {0} gedrückt halten und Options drücken, oder Esc",
     .hudDecoder = "Dekoder",
     .noticeBitrateLowered = "Bei der eingestellten Datenrate kam kein Bild mehr an. VeloPlay hat neu verbunden und sie "
                             "für diese Sitzung auf {0} Mbit/s gesenkt. Dauerhaft änderst du sie unter Einstellungen > "
-                            "Stream.",
+                            "Eingang > Stream.",
     .noticePsnNoAnswer = "{0} hat über das Internet nicht geantwortet. Ob VeloPlay sie aus dem Ruhemodus holen kann, "
                          "ist noch nicht geprüft: Lass die PS5 beim nächsten Mal an und schau, ob Remote Play an ihr "
                          "eingeschaltet ist.",
@@ -397,6 +398,7 @@ constexpr Strings kGerman = {
     .pauseNoController = "Kein Controller",
     .pauseQuick = "Schnell ändern",
     .pauseKeys = "Esc: Weiter  ·  F7: Bildstil  ·  F8: Hochskalierung  ·  F9: Anzeige  ·  F10: Aufnahme  ·  F11: Vollbild  ·  F12: Foto",
+    .pausePadKeys = "Controller: Kreis oder {0} + Options: Weiter. Solange das Menü offen ist, bekommt das Spiel keine Eingaben.",
     .pauseLayout = "Tastenbelegung",
     .micTitle = "Mikrofon",
     .micEnable = "Mikrofon an die PS5 senden",
@@ -1005,9 +1007,10 @@ constexpr Strings kEnglish = {
     .pauseBody = "The game keeps running",
     .resume = "Resume",
     .streamKeys = "Esc: menu  ·  F11: full screen  ·  F9: display  ·  F8: upscaling  ·  F12: screenshot",
+    .streamPadKeys = "Menu: hold {0} and press Options, or Esc",
     .hudDecoder = "Decoder",
     .noticeBitrateLowered = "No picture arrived at the bitrate that was set. VeloPlay reconnected and lowered it to "
-                            "{0} Mbit/s for this session. Change it for good under Settings > Stream.",
+                            "{0} Mbit/s for this session. Change it for good under Settings > Input > Stream.",
     .noticePsnNoAnswer = "{0} did not answer over the internet. Whether VeloPlay can bring it out of rest mode is not "
                          "tested yet: leave the PS5 on next time and check that Remote Play is switched on at it.",
     .noticePsnUnreachable = "No way to {0} could be set up over the internet. Some networks do not allow it, such as "
@@ -1051,6 +1054,7 @@ constexpr Strings kEnglish = {
     .pauseNoController = "No controller",
     .pauseQuick = "Quick changes",
     .pauseKeys = "Esc: resume  ·  F7: style  ·  F8: upscaling  ·  F9: display  ·  F10: record  ·  F11: full screen  ·  F12: screenshot",
+    .pausePadKeys = "Controller: Circle or {0} + Options: resume. While the menu is open the game gets no input.",
     .pauseLayout = "Key layout",
     .micTitle = "Microphone",
     .micEnable = "Send the microphone to the PS5",

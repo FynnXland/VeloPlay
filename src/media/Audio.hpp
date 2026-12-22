@@ -121,12 +121,17 @@ public:
     /// Interleaved samples of one packet. The span is valid until the next call.
     Result<std::span<const std::int16_t>> decode(std::span<const std::uint8_t> packet);
 
+    /// Sound in place of a packet that was lost: Opus carries on what it heard
+    /// last for as long as one packet lasts. Fails before the first packet.
+    Result<std::span<const std::int16_t>> conceal();
+
     [[nodiscard]] int channels() const { return channels_; }
 
 private:
     AudioDecoder() = default;
     void* decoder_ = nullptr; // OpusDecoder*
     int channels_ = 0;
+    int packetFrames_ = 0; // length of the last packet
     std::vector<std::int16_t> pcm_;
 };
 
@@ -134,7 +139,8 @@ private:
 /// card, which wants it evenly. One thread pushes, another pops.
 ///
 /// Playback starts once `target` worth of audio is queued. If the queue runs
-/// dry it plays silence and fills up to `target` again. If it grows beyond
+/// dry the sound fades out and comes back as soon as half of that is there;
+/// the rest of the reserve grows back while it plays. If it grows beyond
 /// `limit`, the oldest audio is dropped, so that sound never trails the picture
 /// by more than that.
 class AudioBuffer {
@@ -162,6 +168,7 @@ public:
 
 private:
     static constexpr std::size_t kNudgeEvery = 200; // 0.5 %: 5 ms of reserve gained or lost per second
+    static constexpr std::size_t kNudgeEveryFarBelow = 100; // after a gap: 10 ms per second
 
     const int sampleRate_;
     const int channels_;
@@ -175,6 +182,11 @@ private:
     std::vector<std::int16_t> samples_;
     std::size_t readIndex_ = 0; // in samples
     bool filling_ = true;
+    // A gap neither starts nor ends with a click: the last value falls to
+    // nothing over a few milliseconds, and what comes back rises as gently.
+    std::vector<std::int16_t> lastOut_;
+    std::size_t fadeOutLeft_ = 0; // frames
+    std::size_t fadeInLeft_ = 0;  // frames
     std::uint64_t underruns_ = 0;
     std::uint64_t dropped_ = 0;
 };

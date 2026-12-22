@@ -2,6 +2,8 @@
 
 #include "vp_session.h"
 
+#include "vp_damage.h"
+
 #include <chiaki/audiosender.h>
 #include <chiaki/common.h>
 #include <chiaki/controller.h>
@@ -44,7 +46,20 @@ struct VpSession
 	ChiakiMutex psn_mutex;
 	bool psn_mutex_ready;
 	bool psn_stop;
+	VpDamage damage; // only touched where video_cb runs
 };
+
+// How long the library holds back everything behind a missing video packet, in
+// microseconds. The repair data of the same picture is held back with it, so
+// this is what a loss costs even where the picture can be repaired. Read on
+// the library's receiving thread (see the patch of takion.c in CMakeLists.txt).
+// One value for the program: there is one stream at a time.
+static int vp_reorder_wait_us = 16000;
+
+int64_t vp_av_reorder_timeout_us(void)
+{
+	return __atomic_load_n(&vp_reorder_wait_us, __ATOMIC_RELAXED);
+}
 
 // Called by the library's stream connection right before it closes its
 // transport (see the patch in CMakeLists.txt). Whoever sends microphone
@@ -266,12 +281,34 @@ static void event_cb(ChiakiEvent *event, void *user)
 	}
 }
 
+// Whether this picture is damaged; see vp_damage.h. The library has just
+// looked at the same picture on this thread, so its state fits.
+static bool vp_picture_damaged(VpSession *vp, uint8_t *buf, size_t buf_size, bool rewritten)
+{
+	ChiakiVideoReceiver *receiver = vp->session.stream_connection.video_receiver;
+	if(!receiver || receiver->frame_index_cur < 0)
+		return false; // the parameter sets, before the first picture
+	if(receiver->profile_cur >= 0 && buf == receiver->profiles[receiver->profile_cur].header)
+		return false; // the parameter sets of another profile
+	const uint16_t frame = (uint16_t)receiver->frame_index_cur;
+	if(!rewritten && !vp_damage_pending(&vp->damage, frame))
+		return false;
+	ChiakiBitstreamSlice slice = { 0 };
+	if(!rewritten && !chiaki_bitstream_slice(&receiver->bitstream, buf, (unsigned)buf_size, &slice))
+		return false;
+	// Where the picture does not name what it refers to, it is the one before.
+	const uint16_t distance = slice.reference_frame == 0xff ? 1 : (uint16_t)(slice.reference_frame + 1);
+	return vp_damage_note(&vp->damage, frame, !rewritten && slice.slice_type == CHIAKI_BITSTREAM_SLICE_I,
+		(uint16_t)(frame - distance), rewritten);
+}
+
 static bool video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
 	VpSession *vp = user;
 	if(!vp->callbacks.video)
 		return true;
-	if(vp->callbacks.video(vp->callbacks.user, buf, buf_size, frames_lost, frame_recovered ? 1 : 0) != 0)
+	const bool damaged = vp_picture_damaged(vp, buf, buf_size, frame_recovered);
+	if(vp->callbacks.video(vp->callbacks.user, buf, buf_size, frames_lost, damaged ? 1 : 0) != 0)
 		return true;
 
 	// The receiver of this frame could not use it, or lost frames before it
@@ -378,6 +415,7 @@ VpSession *vp_session_create(const VpConnectInfo *info, const VpCallbacks *callb
 		memcpy(connect.psn_account_id, info->psn_account_id, sizeof(connect.psn_account_id));
 	}
 	connect.packet_loss_max = info->packet_loss_max;
+	__atomic_store_n(&vp_reorder_wait_us, info->reorder_wait_ms ? (int)info->reorder_wait_ms * 1000 : 16000, __ATOMIC_RELAXED);
 	// As in chiaki-ng by default: a frame that cannot be repaired is reported
 	// to the console, which then stops referring to it. Asking for a whole
 	// key frame instead sends a burst that a weak link loses again.

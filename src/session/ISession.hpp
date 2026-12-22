@@ -48,6 +48,12 @@ struct SessionConfig {
         bool pair = false;
     };
     std::optional<Psn> psn;
+    /// How long everything behind a missing video packet waits for it. At home
+    /// packets do not overtake each other, so a missing one is lost, and the
+    /// repair data behind it is wanted at once. Over the internet they do.
+    static constexpr std::chrono::milliseconds kReorderWaitAtHome{4};
+    static constexpr std::chrono::milliseconds kReorderWaitAway{16};
+    std::chrono::milliseconds reorderWait = kReorderWaitAway;
 };
 
 enum class QuitReason {
@@ -136,11 +142,13 @@ public:
 
     /// One access unit of the video bitstream (Annex B). The parameter sets
     /// arrive as the first call. `framesLost` counts frames missing before it.
+    /// `damaged`: built on a picture that never arrived, directly or through
+    /// others. It decodes, but shows remains of an older one where things moved.
     /// Return false if it could not be decoded; the session then asks the
     /// console for a new key frame.
-    virtual bool onVideo(std::span<const std::uint8_t> accessUnit, int framesLost, bool recovered) = 0;
+    virtual bool onVideo(std::span<const std::uint8_t> accessUnit, int framesLost, bool damaged) = 0;
     virtual void onAudioFormat(const AudioFormat& format) = 0;
-    /// One Opus packet.
+    /// One Opus packet. An empty one stands for a packet that was lost, to be concealed.
     virtual void onAudio(std::span<const std::uint8_t> packet) = 0;
     /// One packet of DualSense haptics: left/right pairs at 3000 Hz. Return
     /// true if it was played. Otherwise the session turns it into Rumble events.

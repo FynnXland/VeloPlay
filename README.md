@@ -227,7 +227,7 @@ connecting.
 
 | Key | Effect |
 | --- | --- |
-| Esc | Menu that shows how picture, connection and controls are doing, with quick switches and **Resume**, **Disconnect** and **Put PS5 in rest mode** |
+| Esc, or touchpad held + Options on the controller | Menu that shows how picture, connection and controls are doing, with quick switches and **Resume**, **Disconnect** and **Put PS5 in rest mode** |
 | F11 | Full screen on and off. VeloPlay starts in full screen and remembers if you prefer a window. In full screen, rest the pointer on the lower edge of the screen to bring the taskbar forward |
 | F9 | Steps through the display in the corner: off, a small one with the essentials, all figures |
 | F8 | Steps through the ways the picture is enlarged (off, Lanczos, RTX Video on NVIDIA cards), to compare them while playing |
@@ -240,7 +240,9 @@ bitrate, the response time, the packet loss and the decoder. “D3D11VA” there
 card decodes the picture, “CPU” means the processor does.
 
 **Controller.** VeloPlay itself can be steered with it: directional pad or left stick to move, Cross to
-select, Circle to go back, Options for the settings, L1 and R1 to turn their pages. Settings >
+select, Circle to go back, Options for the settings, L1 and R1 to turn their pages. In the game, hold the
+touchpad down and press Options to open the menu (without a touchpad: Create and Options); while it
+is open the game gets no input. Settings > Controls >
 Controller shows live what the controller reports and lets you try vibration and, on a DualSense,
 the adaptive triggers without a console.
 

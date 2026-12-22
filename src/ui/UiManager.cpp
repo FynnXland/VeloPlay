@@ -334,6 +334,9 @@ bool cancelPressed() {
     return ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
 }
 
+/// The button that opens the menu together with Options; see input::PadGate.
+const char* padMenuButton(const UiModel& model) { return model.controller.hasTouchpad ? "Touchpad" : "Create"; }
+
 void pushExplicitSpacing() { ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(px(8.0f), 0.0f)); }
 void popExplicitSpacing() { ImGui::PopStyleVar(); }
 
@@ -379,12 +382,22 @@ void UiManager::feedNavigation(const UiModel& model) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     if (!model.controllerConnected) return;
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    // While connected the controller belongs to the console. A press of Cross
-    // must not also click a button in this window.
-    if (model.state == AppState::Streaming) return;
-
     using input::Button;
-    const input::ControllerState& s = model.controllerState;
+    input::ControllerState s = model.controllerState;
+    // During a stream the controller belongs to the console. A press of Cross
+    // must not also click a button in this window, unless the menu lies over
+    // the picture; then the console gets nothing (input::PadGate). The buttons
+    // that opened the menu have to be let go before they count in it.
+    if (model.state == AppState::Streaming) {
+        if (!menuOverPicture_ && !padFed_) return;
+        if (!menuOverPicture_) padReleased_ = false;
+        else if (s.buttons == 0) padReleased_ = true;
+        if (!padReleased_) s = {};
+    }
+    padFed_ = model.state != AppState::Streaming || menuOverPicture_;
+    if (!padFed_) {
+        s = {}; // once, so nothing stays held down in here while the game has the controller
+    }
     io.AddKeyEvent(ImGuiKey_GamepadFaceDown, s.pressed(Button::Cross));
     io.AddKeyEvent(ImGuiKey_GamepadFaceRight, s.pressed(Button::Circle));
     io.AddKeyEvent(ImGuiKey_GamepadFaceLeft, s.pressed(Button::Square));
@@ -476,6 +489,8 @@ void UiManager::draw(const UiModel& model) {
     controllerTabDrawn_ = false;
 
     pictureOwnsInput_ = false;
+    menuOverPicture_ = false;
+    const bool padMenu = std::exchange(padMenuPressesSeen_, model.padMenuPresses) != model.padMenuPresses;
     const bool inSession = model.state == AppState::Connecting || model.state == AppState::Streaming ||
                            model.state == AppState::Reconnecting || model.state == AppState::Disconnecting;
     if (inSession) {
@@ -484,14 +499,25 @@ void UiManager::draw(const UiModel& model) {
         // No sheet survives into a session; it would reappear over the
         // dashboard later. The one exception is the settings sheet opened
         // from the menu over the running picture.
-        const bool settingsInGame = settingsFromGame_ && presenting && sheet_ == Sheet::Settings;
+        bool settingsInGame = settingsFromGame_ && presenting && sheet_ == Sheet::Settings;
+        // The controller's two buttons go straight back to the game, also from the settings.
+        const bool padCloses = padMenu && settingsInGame;
+        if (padCloses) settingsInGame = false;
         if (!settingsInGame) {
             sheet_ = Sheet::None;
             openedSheet_ = Sheet::None;
             settingsFromGame_ = false;
         }
         if (!presenting) pauseMenu_ = false;
-        else if (!settingsInGame && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) pauseMenu_ = !pauseMenu_;
+        else if (padCloses) pauseMenu_ = false;
+        else if (!settingsInGame) {
+            const bool toggled = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || padMenu ||
+                                 (pauseMenu_ && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
+            if (toggled) {
+                pauseMenu_ = !pauseMenu_;
+                menuOpenedByPad_ = pauseMenu_ && padMenu;
+            }
+        }
 
         if (settingsInGame) {
             drawSheets(model); // closing it leads back to the menu
@@ -501,13 +527,17 @@ void UiManager::draw(const UiModel& model) {
             // A reminder of the keys, gone after a few seconds.
             const Palette& p = palette();
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            const ImVec2 size = measure(TextStyle::Caption, text_->streamKeys);
+            // Whoever holds a controller reads how to reach the menu with it, the others the keys.
+            const std::string keys = model.controllerConnected && !model.session.capture
+                                         ? format(text_->streamPadKeys, {padMenuButton(model)})
+                                         : std::string(text_->streamKeys);
+            const ImVec2 size = measure(TextStyle::Caption, keys);
             const ImVec2 min(viewport->Pos.x + (viewport->Size.x - size.x) * 0.5f - px(12.0f),
                              viewport->Pos.y + viewport->Size.y - size.y - px(36.0f));
             ImDrawList* draw = ImGui::GetForegroundDrawList();
             fill(draw, min, ImVec2(min.x + size.x + px(24.0f), min.y + size.y + px(12.0f)),
                                 toU32(p.background, 0.80f), px(10.0f));
-            drawText(draw, ImVec2(min.x + px(12.0f), min.y + px(6.0f)), TextStyle::Caption, p.text, text_->streamKeys);
+            drawText(draw, ImVec2(min.x + px(12.0f), min.y + px(6.0f)), TextStyle::Caption, p.text, keys);
         }
         // The menu names the figures that matter itself; the display would only lie across it.
         const bool menuOpen = presenting && pauseMenu_ && !settingsInGame;
@@ -527,6 +557,7 @@ void UiManager::draw(const UiModel& model) {
             keyOverlay_ = false; // a menu is open; the layout does not come back by itself
         }
         pictureOwnsInput_ = presenting && !pauseMenu_ && !settingsInGame;
+        menuOverPicture_ = presenting && !pictureOwnsInput_;
         // While the picture has the window to itself there is no bar: nothing but the game. The
         // pointer at the top edge brings it over the picture, which keeps its size; it leaves
         // once the pointer leaves it. Mouse and keys given to the game hold the pointer elsewhere.
@@ -2313,6 +2344,9 @@ void UiManager::drawPauseMenu(const UiModel& model) {
     // ---- what to do next. Leaving sits apart on the right, away from the button pressed most.
     const ImVec2 buttons = ImGui::GetCursorScreenPos();
     if (button(t.resume, ButtonKind::Primary)) pauseMenu_ = false;
+    // Where a controller starts: the one choice that changes nothing.
+    ImGui::SetItemDefaultFocus();
+    if (std::exchange(menuOpenedByPad_, false)) ImGui::SetNavCursorVisible(true);
     ImGui::SameLine(0.0f, px(8.0f));
     if (button(t.settings, ButtonKind::Secondary)) showSettingsInGame(SettingsTab::Picture);
     if (keys) {
@@ -2334,6 +2368,10 @@ void UiManager::drawPauseMenu(const UiModel& model) {
     }
     space(16.0f);
     label(TextStyle::Caption, t.pauseKeys, p.textTertiary);
+    if (model.controllerConnected && !session.capture) {
+        space(6.0f);
+        label(TextStyle::Caption, format(t.pausePadKeys, {padMenuButton(model)}), p.textTertiary);
+    }
 }
 
 namespace {
@@ -2708,13 +2746,14 @@ void UiManager::drawSettings(const UiModel& model) {
     const float contentWidth = ImGui::GetContentRegionAvail().x;
     const float bodyHeight = std::min(px(440.0f), ImGui::GetMainViewport()->Size.y - px(260.0f)) - rowHeight;
     const ImVec2 bodyMin = ImGui::GetCursorScreenPos();
+    // One window, not one in another: from the sheet a controller only finds what lies in a direct
+    // child, and with two of them it went from the tabs straight to "Done", past the whole list.
+    ImGui::SetNextWindowContentSize(ImVec2(contentWidth, 0.0f));
     ImGui::BeginChild("settings-body", ImVec2(contentWidth + px(12.0f), bodyHeight), ImGuiChildFlags_NavFlattened,
                       ImGuiWindowFlags_NoBackground);
     if (settingsScrollTo_ >= 0.0f) ImGui::SetScrollY(ImGui::GetScrollMaxY() * settingsScrollTo_);
     const float scrollY = ImGui::GetScrollY();
     const float scrollMax = ImGui::GetScrollMaxY();
-    ImGui::BeginChild("settings-content", ImVec2(contentWidth, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened,
-                      ImGuiWindowFlags_NoBackground);
     switch (settingsTab_) {
         case SettingsTab::Stream: drawStreamTab(model, config); break;
         case SettingsTab::Network: drawNetworkTab(model); break;
@@ -2729,7 +2768,6 @@ void UiManager::drawSettings(const UiModel& model) {
         case SettingsTab::Extras: drawExtrasTab(model, config); break;
     }
     space(4.0f);
-    ImGui::EndChild();
     ImGui::EndChild();
 
     // Content that continues beyond the visible part fades out instead of being cut. The fade is a

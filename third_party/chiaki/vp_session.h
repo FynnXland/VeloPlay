@@ -66,6 +66,7 @@ typedef struct VpConnectInfo
 	int codec;               /* VP_CODEC_* */
 	int dualsense;           /* ask for adaptive trigger and haptics data */
 	double packet_loss_max;  /* upper bound of the loss reported to the console, 0..1 */
+	uint32_t reorder_wait_ms; /* how long what follows a missing video packet waits for it; 0 = the library's 16 */
 } VpConnectInfo;
 
 /* What the console hands over when it pairs with this client through Sony's
@@ -120,11 +121,13 @@ typedef struct VpCallbacks
 	 * 1 strong, 2 medium, 3 weak. */
 	void (*effect_strength)(void *user, int triggers, int level);
 	/* One access unit of the video bitstream in Annex B format. The first
-	 * call carries the parameter sets.
+	 * call carries the parameter sets. `damaged` is nonzero for a picture
+	 * built on one that never arrived, directly or through others: it
+	 * decodes, but shows remains of an older picture where something moved.
 	 * Returns nonzero if the unit was decoded; zero requests a new key frame. */
-	int (*video)(void *user, const uint8_t *data, size_t size, int32_t frames_lost, int recovered);
+	int (*video)(void *user, const uint8_t *data, size_t size, int32_t frames_lost, int damaged);
 	void (*audio_format)(void *user, uint32_t channels, uint32_t bits, uint32_t rate, uint32_t frame_size);
-	/* One Opus packet. */
+	/* One Opus packet. Size 0 stands for one that was lost: conceal it. */
 	void (*audio)(void *user, const uint8_t *data, size_t size);
 	/* DualSense haptics: `frames` left/right pairs of 16-bit PCM at 3000 Hz.
 	 * Only sent when the session was created with `dualsense`. */

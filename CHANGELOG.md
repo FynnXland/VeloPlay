@@ -3,6 +3,40 @@
 What changed in each published version. The release workflow copies the section of a version into
 its release page, which is what the update dialog in VeloPlay links to. English first, German below.
 
+## 1.19.0
+
+- **Dropped data costs less picture.** When a piece of a picture is lost on the way, the rest used to
+  wait 16 ms for it, a whole picture at 60 fps, even where it could be repaired at once. In the home
+  network it now waits 4 ms.
+- **No smeared pictures after a loss.** The first pictures after a lost one are often built on one that
+  never arrived and show remains of it. The last good picture now stays for up to a tenth of a second
+  instead, and no in-between pictures are computed from damaged ones.
+- **Short sound gaps stay short.** A packet that arrived a little late could cost a tenth of a second of
+  silence. Lost packets are now filled in, the sound is back in half the time, and a gap no longer
+  starts and ends with a click.
+- **The menu in the game by controller.** Hold the touchpad down and press Options (on controllers
+  without a touchpad: Create and Options). Directional pad and Cross choose, Circle goes back. While
+  the menu is open the game gets no input.
+- **Fixed: the settings by controller.** Down went from the tabs straight to "Done" and past the
+  whole list.
+
+**Deutsch**
+
+- **Verlorene Daten kosten weniger Bild.** Ging ein Stück eines Bildes unterwegs verloren, wartete der
+  Rest bisher 16 ms darauf, bei 60 Bildern pro Sekunde ein ganzes Bild, auch wenn es sich sofort
+  reparieren ließ. Im Heimnetz sind es jetzt 4 ms.
+- **Kein verschmiertes Bild nach einem Verlust.** Die ersten Bilder nach einem verlorenen bauen oft auf
+  einem auf, das nie ankam, und zeigen Reste davon. Jetzt bleibt bis zu einer Zehntelsekunde das letzte
+  gute Bild stehen, und aus beschädigten Bildern werden keine Zwischenbilder berechnet.
+- **Kurze Aussetzer im Ton bleiben kurz.** Ein Datenpaket, das nur etwas zu spät kam, konnte eine
+  Zehntelsekunde Stille kosten. Verlorene Pakete werden jetzt überbrückt, der Ton ist in der halben Zeit
+  zurück, und eine Lücke beginnt und endet nicht mehr mit einem Knacken.
+- **Das Menü im Spiel mit dem Controller.** Touchpad gedrückt halten und Options drücken (ohne Touchpad:
+  Create und Options). Steuerkreuz und Kreuz wählen aus, Kreis geht zurück. Solange das Menü offen ist,
+  bekommt das Spiel keine Eingaben.
+- **Behoben: Einstellungen mit dem Controller.** Nach unten ging es von den Reitern direkt auf „Fertig“,
+  an der ganzen Liste vorbei.
+
 ## 1.18.0
 
 Nothing changes in the program itself. What is new is how you get it.
